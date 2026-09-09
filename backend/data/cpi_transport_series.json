@@ -1,0 +1,7 @@
+{
+  "series": "MoSPI CPI — Transport (rural+urban combined), base 2012=100",
+  "source": "https://www.mospi.gov.in/ — Consumer Price Index, sub-group 'Transport and communication'",
+  "status": "PLACEHOLDER — replace `points` with the real monthly CPI-Transport array before using as a chart overlay. Never a synthetic ramp.",
+  "unit": "index (base 2012 = 100)",
+  "points": []
+}

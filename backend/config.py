@@ -1,0 +1,99 @@
+"""
+Typed configuration for VAYU-SUCHAK 2.0.
+
+Loads `.env` (via pydantic-settings) into a single frozen `Settings` object.
+Import `settings` anywhere; never read `os.environ` directly and never hardcode
+a tunable — `k_factor`, dates, DSNs, rate limits and model paths all live here.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parent
+
+
+class Settings(BaseSettings):
+    # not frozen: the test suite overrides individual attributes via monkeypatch.
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # --- pipeline defaults ---
+    k_factor_default: float = Field(default=1.5, gt=0, le=10)
+    festival_window_days: int = Field(default=7, ge=0, le=30)
+    date_range_max_days: int = Field(default=90, ge=1, le=365)
+    base_period: str = "2022"
+
+    # --- persistence ---
+    pg_dsn: str = ""
+    pg_connect_timeout: int = 3
+    sqlite_fallback_path: str = "db/fallback.sqlite"
+
+    # --- live acquisition ---
+    scrape_headless: bool = True
+    scrape_concurrency: int = Field(default=3, ge=1, le=10)
+    scrape_page_timeout_ms: int = 30_000
+    scrape_retries: int = Field(default=2, ge=0, le=5)
+    scrape_target_flights: int = Field(default=50, ge=1)
+    rate_limit_per_domain_sec: float = Field(default=3.0, ge=0)
+    respect_robots_txt: bool = True
+
+    # --- tier-1 fallback: Travelpayouts ---
+    travelpayouts_token: str = ""
+    travelpayouts_marker: str = ""
+
+    # --- AI models ---
+    integrity_model_path: str = "models/integrity_v1.joblib"
+    nowcast_model_path: str = "models/nowcast_v1.joblib"
+    integrity_contamination: float = Field(default=0.05, gt=0, lt=0.5)
+
+    # --- paths ---
+    data_dir: str = "data"
+    cache_dir: str = "data/cache"
+    base_reference_path: str = "data/base_year_reference.json"
+    cpi_series_path: str = "data/cpi_transport_series.json"
+
+    # --- server ---
+    host: str = "127.0.0.1"
+    port: int = 8000
+
+    # ------------------------------------------------------------------ helpers
+    def path(self, value: str) -> Path:
+        """Resolve a configured relative path against the repo root."""
+        p = Path(value)
+        return p if p.is_absolute() else REPO_ROOT / p
+
+    @property
+    def cache_path(self) -> Path:
+        return self.path(self.cache_dir)
+
+    @property
+    def base_reference(self) -> Path:
+        return self.path(self.base_reference_path)
+
+    @property
+    def sqlite_path(self) -> Path:
+        return self.path(self.sqlite_fallback_path)
+
+    @property
+    def postgres_enabled(self) -> bool:
+        return bool(self.pg_dsn.strip())
+
+    @property
+    def travelpayouts_enabled(self) -> bool:
+        return bool(self.travelpayouts_token.strip())
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

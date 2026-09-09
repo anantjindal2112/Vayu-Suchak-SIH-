@@ -1,0 +1,18 @@
+{
+  "base_period": "2022",
+  "provenance": {
+    "P0": "mean 2022 economy fare per route — Kaggle 'Flight Price Prediction (India)' dataset. Regenerate with scripts/build_base_reference.py.",
+    "Q0": "base-year domestic passengers per airport-pair — DGCA / data.gov.in 'Domestic Air Passenger Traffic'. NOT scraped. Placeholder proportions until the official CSV is wired.",
+    "status": "SEED VALUES from the engineering deep-dive §11 — replace before any published number."
+  },
+  "routes": {
+    "DEL-BOM": { "P0": 5100, "Q0": 1000 },
+    "DEL-BLR": { "P0": 5600, "Q0": 720 },
+    "BOM-BLR": { "P0": 4300, "Q0": 480 },
+    "DEL-CCU": { "P0": 5200, "Q0": 360 },
+    "DEL-MAA": { "P0": 5400, "Q0": 300 },
+    "BLR-DEL": { "P0": 5550, "Q0": 700 },
+    "BOM-DEL": { "P0": 5050, "Q0": 980 },
+    "DEL-GAU": { "P0": 6100, "Q0": 90 }
+  }
+}

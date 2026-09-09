@@ -1,0 +1,138 @@
+"""
+FastAPI app — app/main.py
+
+One process, one port. Serves the static dashboard and the API. Async, so the
+SSE stream and the scrape run concurrently inside one request.
+"""
+
+from __future__ import annotations
+
+import json
+
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from config import REPO_ROOT, settings
+from app.models import AuditParams, CorridorList
+from app.orchestrator import run_audit
+from pipeline import festival, iqr, laspeyres
+from pipeline.clean import sanitize_csv_bytes
+from pipeline.persistence import fetch_run, fetch_runs, persist_run
+
+app = FastAPI(title="VAYU-SUCHAK 2.0", version="2.0.0")
+
+# frontend lives in a sibling folder:  Vayu-Suchak/frontend/  ·  backend/ is REPO_ROOT
+STATIC_DIR = REPO_ROOT.parent / "frontend"
+STATIC_DIR.mkdir(exist_ok=True)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+_SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "X-Accel-Buffering": "no",
+    "Connection": "keep-alive",
+}
+
+
+@app.get("/")
+def dashboard() -> FileResponse:
+    index = STATIC_DIR / "index.html"
+    if not index.exists():
+        raise HTTPException(503, "static/index.html not found")
+    return FileResponse(index)
+
+
+@app.get("/api/corridors", response_model=CorridorList)
+def corridors() -> CorridorList:
+    base_ref, base_period = laspeyres.load_base_reference(settings.base_reference)
+    return CorridorList(corridors=sorted(base_ref.keys()), base_period=base_period)
+
+
+@app.get("/api/execute-audit")
+async def execute_audit(params: AuditParams = Depends()) -> StreamingResponse:
+    return StreamingResponse(
+        run_audit(params), media_type="text/event-stream", headers=_SSE_HEADERS
+    )
+
+
+@app.get("/api/runs")
+def runs(corridor: str | None = None, limit: int = 20) -> list[dict]:
+    rows = fetch_runs(corridor=corridor, limit=min(limit, 200))
+    for r in rows:
+        for col in ("festival_breakdown", "scrape_sources", "tiers_used"):
+            if isinstance(r.get(col), str):
+                try:
+                    r[col] = json.loads(r[col])
+                except (ValueError, TypeError):
+                    pass
+    return rows
+
+
+@app.get("/api/report/{run_id}")
+def report(run_id: str) -> dict:
+    row = fetch_run(run_id)
+    if not row:
+        raise HTTPException(404, f"run {run_id} not found")
+    return row
+
+
+@app.post("/api/import-csv")
+async def import_csv(file: UploadFile = File(...), k_factor: float | None = None) -> dict:
+    """
+    Upload a pre-scraped fare extract -> run the index pipeline on it.
+    Synchronous (not SSE): returns the whole result as one JSON body.
+    """
+    blob = await file.read()
+    try:
+        records, sreport, rejected = sanitize_csv_bytes(blob)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(422, f"could not parse CSV: {exc}") from exc
+    if not records:
+        raise HTTPException(422, {"message": "no valid rows", "report": sreport.to_dict()})
+
+    k = k_factor if k_factor and k_factor > 0 else settings.k_factor_default
+    records, fcount, breakdown = festival.flag(records, window_days=settings.festival_window_days)
+    iqr_res = iqr.apply_iqr_filter(records, k)
+    base_ref, base_period = laspeyres.load_base_reference(settings.base_reference)
+    idx = laspeyres.compute_index(iqr_res.clean, base_ref, base_period=base_period)
+
+    import uuid
+    from datetime import datetime, timezone
+
+    run_id = str(uuid.uuid4())
+    row = {
+        "run_id": run_id,
+        "corridor": records[0].route,
+        "index_value": idx.index,
+        "index_ex_festival": idx.index_ex_festival,
+        "festival_component": idx.festival_component,
+        "k_factor_used": k,
+        "base_period": base_period,
+        "records_ingested": len(records),
+        "festival_flagged_count": fcount,
+        "festival_breakdown": breakdown,
+        "anomalies_excluded_count": iqr_res.excluded_total,
+        "routes_matched": idx.routes_matched,
+        "ingestion_source": "imported_csv",
+        "tiers_used": ["imported_csv"],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        row["db_target"] = persist_run(row)
+    except Exception:  # noqa: BLE001
+        row["db_target"] = "none"
+
+    return {
+        "run_id": run_id,
+        "badge": "imported csv",
+        "sanitize_report": sreport.to_dict(),
+        "rejected_sample": rejected[:10],
+        "index": idx.to_dict(),
+        "festival": {"flagged": fcount, "breakdown": breakdown},
+        "iqr": {
+            "fences": iqr_res.fences.to_dict(),
+            "excluded": iqr_res.excluded_total,
+            "anomalies": [r.to_dict() for r in iqr_res.anomalies],
+        },
+        "db_target": row["db_target"],
+    }

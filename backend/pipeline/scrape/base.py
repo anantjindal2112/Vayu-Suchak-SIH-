@@ -1,0 +1,205 @@
+"""
+SourceAdapter — the uniform contract every scrape source implements.
+
+A subclass supplies four things:
+    name             : short source id  ("ixigo")
+    search_url()      : build the fare-search URL for (corridor, date)
+    is_fare_xhr()     : True if a captured response is the site's own fare JSON
+    parse_xhr()       : that JSON  ->  list[dict] in the FareRecord shape
+
+The base class owns everything else: the shared headless Chromium, per-page
+timeout + retry with backoff, rate limiting, robots.txt, anti-bot detection,
+CSS-selector fallback hook, and normalisation to FareRecord.
+
+Playwright is imported lazily so the rest of the app (and the test suite) runs
+even when browsers aren't installed.
+"""
+
+from __future__ import annotations
+
+import abc
+import asyncio
+import contextlib
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
+
+from config import settings
+from pipeline.contract import FareRecord, normalise_many
+from pipeline.scrape import ratelimit
+
+
+class Blocked(RuntimeError):
+    """Anti-bot / captcha / 403 detected — caller should trigger fallback."""
+
+
+@dataclass(slots=True)
+class SourceStatus:
+    source: str
+    status: str = "pending"        # ok | degraded | blocked | error | unavailable
+    fares: int = 0
+    latency_ms: int = 0
+    extraction_path: str = "none"  # xhr | css | none
+    detail: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source": self.source,
+            "status": self.status,
+            "fares": self.fares,
+            "latency_ms": self.latency_ms,
+            "extraction_path": self.extraction_path,
+            "detail": self.detail,
+        }
+
+
+@dataclass
+class ScrapeOutput:
+    records: list[FareRecord] = field(default_factory=list)
+    status: SourceStatus | None = None
+
+
+BLOCK_MARKERS = (
+    "captcha",
+    "unusual traffic",
+    "are you a human",
+    "access denied",
+    "request blocked",
+    "verify you are not a robot",
+)
+
+
+class SourceAdapter(abc.ABC):
+    name: str = "base"
+    base_domain: str = ""
+    results_ready_selector: str = "body"
+
+    # ---- subclass responsibilities --------------------------------------
+    @abc.abstractmethod
+    def search_url(self, corridor: str, day: date) -> str: ...
+
+    @abc.abstractmethod
+    def is_fare_xhr(self, url: str, content_type: str) -> bool: ...
+
+    @abc.abstractmethod
+    def parse_xhr(self, payload: Any, corridor: str, day: date) -> list[dict]: ...
+
+    # optional CSS-selector fallback; return [] if not implemented
+    async def parse_dom(self, page: Any, corridor: str, day: date) -> list[dict]:  # noqa: ARG002
+        return []
+
+    # ---- driver --------------------------------------------------------
+    async def scrape(self, corridor: str, days: list[date]) -> ScrapeOutput:
+        loop = asyncio.get_event_loop()
+        t0 = loop.time()
+        st = SourceStatus(source=self.name)
+
+        try:
+            from playwright.async_api import async_playwright  # lazy
+        except ImportError:
+            st.status = "unavailable"
+            st.detail = "playwright not installed"
+            return ScrapeOutput([], st)
+
+        raw_rows: list[dict] = []
+        try:
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(headless=settings.scrape_headless)
+                try:
+                    for day in days:
+                        rows, path = await self._scrape_one_day(browser, corridor, day)
+                        raw_rows.extend(rows)
+                        if path != "none":
+                            st.extraction_path = path
+                finally:
+                    await browser.close()
+        except Blocked as exc:
+            st.status = "blocked"
+            st.detail = str(exc)
+            return ScrapeOutput([], st)
+        except Exception as exc:  # noqa: BLE001 - degrade, never crash the run
+            st.status = "error"
+            st.detail = f"{type(exc).__name__}: {exc}"
+            return ScrapeOutput([], st)
+
+        records, _rejected = normalise_many(raw_rows, ingestion_source="live_scrape")
+        st.fares = len(records)
+        st.latency_ms = int((loop.time() - t0) * 1000)
+        st.status = "ok" if records else "degraded"
+        if not records and not st.detail:
+            st.detail = "0 fares — check search_url / is_fare_xhr for this source"
+        return ScrapeOutput(records, st)
+
+    async def _scrape_one_day(self, browser: Any, corridor: str, day: date) -> tuple[list[dict], str]:
+        url = self.search_url(corridor, day)
+        if not await ratelimit.allowed_by_robots(url):
+            raise Blocked(f"robots.txt disallows {url}")
+
+        attempts = settings.scrape_retries + 1
+        for attempt in range(attempts):
+            await ratelimit.acquire(url)
+            ctx = await browser.new_context(user_agent=ratelimit.pick_user_agent(attempt))
+            page = await ctx.new_page()
+            captured: list[Any] = []
+
+            def _on_response(resp: Any) -> None:
+                ct = resp.headers.get("content-type", "")
+                if self.is_fare_xhr(resp.url, ct):
+                    captured.append(resp)
+
+            page.on("response", _on_response)
+            try:
+                await page.goto(url, timeout=settings.scrape_page_timeout_ms)
+                body = (await page.content()).lower()
+                if any(m in body for m in BLOCK_MARKERS):
+                    raise Blocked(f"{self.name}: block signature in page")
+                with contextlib.suppress(Exception):
+                    await page.wait_for_selector(
+                        self.results_ready_selector, timeout=settings.scrape_page_timeout_ms
+                    )
+
+                # FAST path — the site's own fare JSON
+                for resp in reversed(captured):
+                    with contextlib.suppress(Exception):
+                        rows = self.parse_xhr(await resp.json(), corridor, day)
+                        if rows:
+                            return rows, "xhr"
+
+                # FALLBACK path — CSS selectors on the rendered DOM
+                rows = await self.parse_dom(page, corridor, day)
+                return rows, ("css" if rows else "none")
+
+            except Blocked:
+                raise
+            except Exception:
+                if attempt == attempts - 1:
+                    raise
+                await asyncio.sleep(2 ** attempt)  # exponential backoff
+            finally:
+                await ctx.close()
+        return [], "none"
+
+
+# --------------------------------------------------------------------------
+#  adapter registry
+# --------------------------------------------------------------------------
+def get_adapters() -> list[SourceAdapter]:
+    """All six adapters, in fan-out order. Import here to avoid cycles."""
+    from pipeline.scrape.airindia import AirIndiaAdapter
+    from pipeline.scrape.cleartrip import CleartripAdapter
+    from pipeline.scrape.googleflights import GoogleFlightsAdapter
+    from pipeline.scrape.indigo import IndiGoAdapter
+    from pipeline.scrape.ixigo import IxigoAdapter
+    from pipeline.scrape.makemytrip import MakeMyTripAdapter
+
+    return [
+        IxigoAdapter(),
+        MakeMyTripAdapter(),
+        CleartripAdapter(),
+        IndiGoAdapter(),
+        AirIndiaAdapter(),
+        GoogleFlightsAdapter(),
+    ]
+
+
+ADAPTERS = ("ixigo", "makemytrip", "cleartrip", "indigo", "airindia", "googleflights")
