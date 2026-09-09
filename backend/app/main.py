@@ -35,11 +35,17 @@ _SSE_HEADERS = {
 
 
 @app.get("/")
+@app.head("/")
 def dashboard() -> FileResponse:
     index = STATIC_DIR / "index.html"
     if not index.exists():
         raise HTTPException(503, "static/index.html not found")
     return FileResponse(index)
+
+
+@app.get("/healthz")
+def healthz() -> dict:
+    return {"ok": True}
 
 
 @app.get("/api/corridors", response_model=CorridorList)
