@@ -22,21 +22,9 @@ import pandas as pd
 
 from config import REPO_ROOT, settings
 from pipeline.contract import normalise_many
+from pipeline.ml.nowcast import PeerFeatureBuilder  # defined there so unpickle resolves
 
 KAGGLE_DIR = REPO_ROOT / "data" / "kaggle"
-
-
-class PeerFeatureBuilder:
-    """Picklable feature builder stored inside the model bundle."""
-
-    def __init__(self, global_mean: float) -> None:
-        self.global_mean = global_mean
-
-    def __call__(self, route: str, observed: dict[str, float], _ctx: dict) -> list[float]:
-        peers = list(observed.values()) or [self.global_mean]
-        std = float(np.std(peers)) if len(peers) > 1 else 0.0
-        return [float(np.mean(peers)), float(np.median(peers)), len(peers), std,
-                hash(route) % 1000 / 1000.0]
 
 
 def _matrix() -> pd.DataFrame:

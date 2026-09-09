@@ -2,14 +2,17 @@
 Rebuild data/base_year_reference.json from real sources.
 
     P0  = mean base-year economy fare per route
-          <- data/kaggle/*.csv  (Kaggle 'Flight Price Prediction (India)')
-    Q0  = base-year domestic passengers per airport-pair
-          <- data/dgca/airport_pair_passengers.csv  (data.gov.in / DGCA — NOT scraped)
+          <- data/kaggle/*.csv   (Kaggle 'Flight Price Prediction (India)')
+    Q0  = base-year domestic passengers per city-pair (both directions)
+          <- data/dgca/domestic_city_pair.csv   (DGCA, via Vonter/india-aviation-traffic)
+             NOT scraped — official statistic.
 
-Run:  python -m scripts.build_base_reference --base-year 2022
+Whichever inputs are present get refreshed; the other half is kept from the
+existing file. Nothing is invented.
 
-Without the input files this script does nothing destructive — it prints what it
-would need and leaves the existing seed file in place.
+    python -m scripts.build_base_reference                 # refresh what's available, write
+    python -m scripts.build_base_reference --base-year 2023
+    python -m scripts.build_base_reference --dry-run
 """
 
 from __future__ import annotations
@@ -22,88 +25,148 @@ from pathlib import Path
 import pandas as pd
 
 from config import REPO_ROOT, settings
+from pipeline.geo import route_key as _route
+from pipeline.geo import undirected as _undirected
 
 KAGGLE_DIR = REPO_ROOT / "data" / "kaggle"
-DGCA_CSV = REPO_ROOT / "data" / "dgca" / "airport_pair_passengers.csv"
-
-_ROUTE_RE = re.compile(r"([A-Z]{3})\s*[-_ ]\s*([A-Z]{3})")
+DGCA_CSV = REPO_ROOT / "data" / "dgca" / "domestic_city_pair.csv"
 
 
-def _route_key(*parts: str) -> str | None:
-    for p in parts:
-        m = _ROUTE_RE.search(str(p).upper())
-        if m:
-            return f"{m.group(1)}-{m.group(2)}"
-    return None
-
-
+# --------------------------------------------------------------------------
+#  P0  (Kaggle)
+# --------------------------------------------------------------------------
 def build_p0(base_year: int) -> dict[str, float]:
     csvs = sorted(KAGGLE_DIR.glob("*.csv"))
     if not csvs:
-        print(f"  P0: no CSVs in {KAGGLE_DIR} — skipping")
+        print(f"  P0: no CSVs in {KAGGLE_DIR} — keeping existing P0")
         return {}
-    frames = [pd.read_csv(c) for c in csvs]
+    frames = []
+    for c in csvs:
+        df = pd.read_csv(c, low_memory=False)
+        df.columns = [str(x).lower().strip() for x in df.columns]
+        frames.append(df)
     df = pd.concat(frames, ignore_index=True)
-    df.columns = [c.lower().strip() for c in df.columns]
 
-    src = next((c for c in df.columns if c in ("source_city", "source", "from", "origin")), None)
-    dst = next((c for c in df.columns if c in ("destination_city", "destination", "to", "dest")), None)
-    price = next((c for c in df.columns if "price" in c or "fare" in c), None)
+    src = _col(df, "source_city", "source", "from", "origin")
+    dst = _col(df, "destination_city", "destination", "to", "dest")
+    price = _col(df, "price", "fare")
+    cls = _col(df, "class")
     if not (src and dst and price):
-        print(f"  P0: could not find source/dest/price columns in {list(df.columns)}")
+        print(f"  P0: missing source/dest/price columns in {list(df.columns)[:12]}")
         return {}
 
-    df["route"] = [_route_key(s, d) or f"{s}-{d}" for s, d in zip(df[src], df[dst])]
+    if cls:
+        df = df[df[cls].astype(str).str.lower().str.contains("eco", na=False)]
     df[price] = pd.to_numeric(df[price], errors="coerce")
-    p0 = df.groupby("route")[price].mean().round(0)
-    print(f"  P0: {len(p0)} routes from {len(df)} rows")
-    return p0.to_dict()
+    df = df.dropna(subset=[price])
+    df["route"] = [_route(s, d) for s, d in zip(df[src], df[dst])]
+    df = df.dropna(subset=["route"])
+    df["route"] = df["route"].map(_undirected)
+
+    # median, not mean — must match the Pt aggregator in pipeline/laspeyres.py so
+    # the index reads ~100 when current fares equal base-year fares.
+    p0 = df.groupby("route")[price].median().round(0)
+    print(f"  P0: {len(p0)} routes from {len(df):,} economy rows (Kaggle, median)")
+    return {r: float(v) for r, v in p0.items()}
 
 
-def build_q0() -> dict[str, float]:
+# --------------------------------------------------------------------------
+#  Q0  (DGCA city-pair)
+# --------------------------------------------------------------------------
+def build_q0(base_year: int) -> dict[str, float]:
     if not DGCA_CSV.exists():
-        print(f"  Q0: {DGCA_CSV} not found — download from data.gov.in (airport-pair passengers)")
+        print(f"  Q0: {DGCA_CSV.name} not found — keeping existing Q0")
         return {}
     df = pd.read_csv(DGCA_CSV)
-    df.columns = [c.lower().strip() for c in df.columns]
-    pair = next((c for c in df.columns if "pair" in c or "route" in c or "sector" in c), df.columns[0])
-    pax = next((c for c in df.columns if "pass" in c or "pax" in c or "traffic" in c), df.columns[-1])
-    df["route"] = df[pair].map(lambda x: _route_key(x))
+    df.columns = [str(x).strip() for x in df.columns]
+    df = df[pd.to_numeric(df["Year"], errors="coerce") == base_year]
+    if df.empty:
+        print(f"  Q0: no {base_year} rows in DGCA CSV")
+        return {}
+
+    to_c2 = pd.to_numeric(df["PaxToCity2"], errors="coerce").fillna(0)
+    from_c2 = pd.to_numeric(df["PaxFromCity2"], errors="coerce").fillna(0)
+    df = df.assign(pax=to_c2 + from_c2)
+    df["route"] = [_route(a, b) for a, b in zip(df["City1"], df["City2"])]
     df = df.dropna(subset=["route"])
-    df[pax] = pd.to_numeric(df[pax], errors="coerce")
-    q0 = df.groupby("route")[pax].sum()
-    print(f"  Q0: {len(q0)} routes from DGCA")
-    return q0.to_dict()
+    df["route"] = df["route"].map(_undirected)
+
+    q0 = df.groupby("route")["pax"].sum().round(0)
+    q0 = q0[q0 > 0]
+    print(f"  Q0: {len(q0)} routes from DGCA {base_year} ({len(df):,} monthly rows)")
+    return {r: float(v) for r, v in q0.items()}
+
+
+# --------------------------------------------------------------------------
+def _col(df: pd.DataFrame, *names: str) -> str | None:
+    for n in names:
+        if n in df.columns:
+            return n
+    for n in names:
+        for c in df.columns:
+            if n in c:
+                return c
+    return None
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-year", type=int, default=int(settings.base_period))
-    ap.add_argument("--write", action="store_true", help="overwrite base_year_reference.json")
+    ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
+    out = Path(settings.base_reference)
+    existing = json.loads(out.read_text())
+    routes: dict[str, dict] = {k: dict(v) for k, v in existing.get("routes", {}).items()}
+
+    print(f"base year: {args.base_year}")
     p0 = build_p0(args.base_year)
-    q0 = build_q0()
-    if not (p0 and q0):
-        print("\nmissing inputs — existing seed file left untouched.")
+    q0 = build_q0(args.base_year)
+
+    if not p0 and not q0:
+        print("\nno usable inputs — file unchanged.")
         return
 
-    routes = {
-        r: {"P0": round(float(p0[r]), 0), "Q0": round(float(q0[r]), 0)}
-        for r in sorted(set(p0) & set(q0))
-    }
+    # p0/q0 are keyed undirected ("BOM-DEL"); the app uses directed corridors, so
+    # write both directions. Pair passenger totals are already summed both ways;
+    # economy fares are ~symmetric — good enough for a fixed base-year weight.
+    def directed(u: str) -> tuple[str, str]:
+        a, b = u.split("-")
+        return f"{a}-{b}", f"{b}-{a}"
+
+    undirected_keys = {_undirected(r) for r in routes} | set(p0) | set(q0)
+    merged: dict[str, dict] = {}
+    for u in sorted(undirected_keys):
+        d1, d2 = directed(u)
+        prev = routes.get(d1) or routes.get(d2) or {}
+        P0 = p0.get(u) or prev.get("P0")
+        Q0 = q0.get(u) or prev.get("Q0")
+        if P0 and Q0:
+            for d in (d1, d2):
+                merged[d] = {"P0": round(float(P0), 0), "Q0": round(float(Q0), 0)}
+
+    dropped = sorted(undirected_keys - {_undirected(r) for r in merged})
     payload = {
         "base_period": str(args.base_year),
-        "provenance": {"P0": "Kaggle mean fare", "Q0": "DGCA airport-pair passengers"},
-        "routes": routes,
+        "provenance": {
+            "P0": "Kaggle 'Flight Price Prediction' — mean economy fare per route"
+            if p0 else existing.get("provenance", {}).get("P0", "seed"),
+            "Q0": f"DGCA domestic city-pair passengers, {args.base_year}, both directions"
+            if q0 else existing.get("provenance", {}).get("Q0", "seed"),
+            "generated_by": "scripts/build_base_reference.py",
+        },
+        "routes": merged,
     }
-    out = Path(settings.base_reference)
-    if args.write:
-        out.write_text(json.dumps(payload, indent=2))
-        print(f"\nwrote {len(routes)} routes -> {out}")
-    else:
-        print(f"\n{len(routes)} routes ready. Re-run with --write to overwrite {out.name}.")
-        print(json.dumps(payload, indent=2)[:800])
+
+    print(f"\n{len(merged)} routes with both P0 and Q0")
+    if dropped:
+        print(f"  dropped (missing one side): {', '.join(dropped)}")
+    if args.dry_run:
+        print("\n--dry-run — not writing.\n")
+        print(json.dumps(payload, indent=2)[:1200])
+        return
+    out.write_text(json.dumps(payload, indent=2) + "\n")
+    print(f"\nwrote -> {out}")
 
 
 if __name__ == "__main__":

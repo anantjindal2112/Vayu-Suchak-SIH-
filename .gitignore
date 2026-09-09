@@ -21,9 +21,12 @@ backend/data/cache/*.json
 backend/data/kaggle/*
 backend/data/dgca/*
 
-# keep the folders themselves
+# keep the folders + provenance notes (bulky source CSVs stay out; derived
+# base_year_reference.json is committed)
 !backend/data/cache/.gitkeep
 !backend/data/kaggle/.gitkeep
+!backend/data/kaggle/README.md
+!backend/data/dgca/SOURCE.md
 !backend/models/.gitkeep
 
 # --- unrelated personal file living in this folder ---

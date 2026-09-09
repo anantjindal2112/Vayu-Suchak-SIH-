@@ -48,8 +48,9 @@ def annotate(run: dict[str, Any], prev_run: dict[str, Any] | None = None) -> Ann
     fest_breakdown = _get(run, "festival_breakdown", default={}) or {}
     if fest_component:
         top = ", ".join(f"{k} {v}" for k, v in sorted(fest_breakdown.items(), key=lambda x: -x[1]))
+        sign = "+" if fest_component >= 0 else "−"
         drivers.append(
-            f"festival demand +{fest_component:.2f} index pts "
+            f"festival demand {sign}{abs(fest_component):.2f} index pts "
             f"({fest_flagged} fares{': ' + top if top else ''})"
         )
 

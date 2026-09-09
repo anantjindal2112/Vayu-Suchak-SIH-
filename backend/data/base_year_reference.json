@@ -1,18 +1,138 @@
 {
   "base_period": "2022",
   "provenance": {
-    "P0": "mean 2022 economy fare per route — Kaggle 'Flight Price Prediction (India)' dataset. Regenerate with scripts/build_base_reference.py.",
-    "Q0": "base-year domestic passengers per airport-pair — DGCA / data.gov.in 'Domestic Air Passenger Traffic'. NOT scraped. Placeholder proportions until the official CSV is wired.",
-    "status": "SEED VALUES from the engineering deep-dive §11 — replace before any published number."
+    "P0": "Kaggle 'Flight Price Prediction' \u2014 mean economy fare per route",
+    "Q0": "DGCA domestic city-pair passengers, 2022, both directions",
+    "generated_by": "scripts/build_base_reference.py"
   },
   "routes": {
-    "DEL-BOM": { "P0": 5100, "Q0": 1000 },
-    "DEL-BLR": { "P0": 5600, "Q0": 720 },
-    "BOM-BLR": { "P0": 4300, "Q0": 480 },
-    "DEL-CCU": { "P0": 5200, "Q0": 360 },
-    "DEL-MAA": { "P0": 5400, "Q0": 300 },
-    "BLR-DEL": { "P0": 5550, "Q0": 700 },
-    "BOM-DEL": { "P0": 5050, "Q0": 980 },
-    "DEL-GAU": { "P0": 6100, "Q0": 90 }
+    "BLR-BOM": {
+      "P0": 6191.0,
+      "Q0": 3076966.0
+    },
+    "BOM-BLR": {
+      "P0": 6191.0,
+      "Q0": 3076966.0
+    },
+    "BLR-CCU": {
+      "P0": 6488.0,
+      "Q0": 1652955.0
+    },
+    "CCU-BLR": {
+      "P0": 6488.0,
+      "Q0": 1652955.0
+    },
+    "BLR-DEL": {
+      "P0": 4500.0,
+      "Q0": 3943945.0
+    },
+    "DEL-BLR": {
+      "P0": 4500.0,
+      "Q0": 3943945.0
+    },
+    "BLR-HYD": {
+      "P0": 5603.0,
+      "Q0": 1494175.0
+    },
+    "HYD-BLR": {
+      "P0": 5603.0,
+      "Q0": 1494175.0
+    },
+    "BLR-MAA": {
+      "P0": 6161.0,
+      "Q0": 899917.0
+    },
+    "MAA-BLR": {
+      "P0": 6161.0,
+      "Q0": 899917.0
+    },
+    "BOM-CCU": {
+      "P0": 6067.0,
+      "Q0": 1468090.0
+    },
+    "CCU-BOM": {
+      "P0": 6067.0,
+      "Q0": 1468090.0
+    },
+    "BOM-DEL": {
+      "P0": 5323.0,
+      "Q0": 5056331.0
+    },
+    "DEL-BOM": {
+      "P0": 5323.0,
+      "Q0": 5056331.0
+    },
+    "BOM-HYD": {
+      "P0": 4452.0,
+      "Q0": 1502941.0
+    },
+    "HYD-BOM": {
+      "P0": 4452.0,
+      "Q0": 1502941.0
+    },
+    "BOM-MAA": {
+      "P0": 4913.0,
+      "Q0": 1798258.0
+    },
+    "MAA-BOM": {
+      "P0": 4913.0,
+      "Q0": 1798258.0
+    },
+    "CCU-DEL": {
+      "P0": 6324.0,
+      "Q0": 2514184.0
+    },
+    "DEL-CCU": {
+      "P0": 6324.0,
+      "Q0": 2514184.0
+    },
+    "CCU-HYD": {
+      "P0": 6075.0,
+      "Q0": 893174.0
+    },
+    "HYD-CCU": {
+      "P0": 6075.0,
+      "Q0": 893174.0
+    },
+    "CCU-MAA": {
+      "P0": 6219.0,
+      "Q0": 850941.0
+    },
+    "MAA-CCU": {
+      "P0": 6219.0,
+      "Q0": 850941.0
+    },
+    "DEL-GAU": {
+      "P0": 6100.0,
+      "Q0": 1401082.0
+    },
+    "GAU-DEL": {
+      "P0": 6100.0,
+      "Q0": 1401082.0
+    },
+    "DEL-HYD": {
+      "P0": 5772.0,
+      "Q0": 2432927.0
+    },
+    "HYD-DEL": {
+      "P0": 5772.0,
+      "Q0": 2432927.0
+    },
+    "DEL-MAA": {
+      "P0": 4979.0,
+      "Q0": 1911762.0
+    },
+    "MAA-DEL": {
+      "P0": 4979.0,
+      "Q0": 1911762.0
+    },
+    "HYD-MAA": {
+      "P0": 4674.0,
+      "Q0": 1039678.0
+    },
+    "MAA-HYD": {
+      "P0": 4674.0,
+      "Q0": 1039678.0
+    }
   }
 }

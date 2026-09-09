@@ -18,7 +18,31 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
 
+import numpy as np
+
 from config import settings
+
+
+class PeerFeatureBuilder:
+    """
+    Picklable feature builder stored inside the nowcast model bundle. Given the
+    fares a run DID observe, produces the feature row used to impute a route it
+    missed. Lives here (not in the train script) so unpickling always resolves.
+    """
+
+    def __init__(self, global_mean: float) -> None:
+        self.global_mean = float(global_mean)
+
+    def __call__(self, route: str, observed: dict[str, float], _ctx: dict) -> list[float]:
+        peers = list(observed.values()) or [self.global_mean]
+        std = float(np.std(peers)) if len(peers) > 1 else 0.0
+        return [
+            float(np.mean(peers)),
+            float(np.median(peers)),
+            len(peers),
+            std,
+            hash(route) % 1000 / 1000.0,
+        ]
 
 
 @dataclass

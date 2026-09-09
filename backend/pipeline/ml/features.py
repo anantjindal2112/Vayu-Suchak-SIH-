@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from pipeline.contract import FareRecord
+from pipeline.geo import route_km as _haversine_proxy  # noqa: F401 (kept name)
 
 AIRLINE_BUCKETS = 12
 SOURCE_BUCKETS = 8
@@ -25,7 +26,8 @@ def _hash_bucket(value: str, n: int) -> int:
 
 def _to_dt(ts: str) -> datetime | None:
     try:
-        return datetime.fromisoformat(ts)
+        dt = datetime.fromisoformat(ts)
+        return dt.replace(tzinfo=None)  # compare against naive as_of
     except ValueError:
         return None
 
@@ -69,18 +71,4 @@ def route_medians(records: list[FareRecord]) -> dict[str, float]:
     return df.groupby("route")["price"].median().to_dict()
 
 
-# Rough great-circle distances (km) for the demo corridors, so price-per-km is a
-# real feature without pulling an airports dataset. Extend as corridors are added.
-_ROUTE_KM = {
-    "DEL-BOM": 1140, "BOM-DEL": 1140,
-    "DEL-BLR": 1710, "BLR-DEL": 1710,
-    "BOM-BLR": 840, "BLR-BOM": 840,
-    "DEL-CCU": 1300, "CCU-DEL": 1300,
-    "DEL-GAU": 1420, "GAU-DEL": 1420,
-    "DEL-MAA": 1760, "MAA-DEL": 1760,
-    "BOM-CCU": 1650, "CCU-BOM": 1650,
-}
-
-
-def _haversine_proxy(route: str) -> float | None:
-    return _ROUTE_KM.get(route.upper())
+# _haversine_proxy is pipeline.geo.route_km (imported above) — one distance table.
