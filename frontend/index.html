@@ -2072,6 +2072,14 @@ document.getElementById('devToggle').addEventListener('click', () => {
     if (VS.viz) { VS.viz.setCorridor(s.corridor); VS.viz.travelRunning(true); }
 
     let iqrShape = null, gotAnyStage = false, lastNode = -1;
+    const runT0 = performance.now();
+    let ingestedN = 0, ingestSecs = 0;
+    const tile = (name) => document.querySelector('.status-strip [data-tile="' + name + '"]');
+    const setTile = (name, val, dec) => {
+      const el = tile(name); if (!el) return;
+      el.dataset.to = String(val);
+      el.textContent = dec != null ? Number(val).toFixed(dec) : String(Math.round(val));
+    };
     const advanceTo = (ni) => {
       for (let j = lastNode + 1; j < ni; j++) setNode(j, 'done');
       if (ni > lastNode) { setNode(ni, 'active'); lastNode = ni; }
@@ -2098,6 +2106,15 @@ document.getElementById('devToggle').addEventListener('click', () => {
 
         if (d.stage === 'INGEST') {
           if (VS.f9 && VS.f9.applySources) VS.f9.applySources(d.sources, d.ingestion_source);
+          ingestedN = d.fares || 0;
+          ingestSecs = Math.max(0.1, (performance.now() - runT0) / 1000);
+          const srcs = d.sources && typeof d.sources === 'object' ? Object.values(d.sources) : [];
+          const lat = srcs.filter((x) => x && x.latency_ms).map((x) => x.latency_ms);
+          const rtt = lat.length ? Math.max.apply(null, lat) / 1000 : ingestSecs;
+          setTile('latency', +rtt.toFixed(1), 1);
+          setTile('throughput', Math.max(1, Math.round(ingestedN / ingestSecs)));
+          const pending = srcs.filter((x) => x && (x.status === 'pending')).length;
+          setTile('queue', pending);
           setNode(0, 'done', (d.fares != null ? d.fares + ' fares' : (d.ingestion_source || 'done')));
         } else if (d.stage === 'FESTIVAL') {
           setNode(1, 'done', (d.flagged || 0) + ' flagged');
@@ -2111,6 +2128,10 @@ document.getElementById('devToggle').addEventListener('click', () => {
           };
           if (VS.viz && all.length) {
             try { VS.viz.drawHistogram(all, iqrShape); VS.viz.drawAnomTable(iqrShape); } catch (err) {}
+          }
+          if (ingestedN) {
+            const kept = Math.max(0, ingestedN - (d.anomalies || 0));
+            setTile('integrity', +(100 * kept / ingestedN).toFixed(1), 1);
           }
           setNode(2, 'done', 'k' + (+s.kFactor).toFixed(1) + ' · ' + (d.anomalies || 0) + ' excl');
         } else if (d.stage === 'LASPEYRES') {
@@ -2139,7 +2160,14 @@ document.getElementById('devToggle').addEventListener('click', () => {
           badges.classList.add('in');
         }
 
-        if (d.done) { es.close(); resolve(d.error ? null : d); }
+        if (d.done) {
+          if (d.records_ingested) {
+            const kept = Math.max(0, d.records_ingested - (d.anomalies || 0) - (d.ml_flagged || 0));
+            setTile('integrity', +(100 * kept / d.records_ingested).toFixed(1), 1);
+          }
+          setTile('queue', 0);
+          es.close(); resolve(d.error ? null : d);
+        }
       };
 
       es.onerror = function () {
