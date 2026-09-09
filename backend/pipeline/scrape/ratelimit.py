@@ -109,20 +109,37 @@ def _raw_match(rule: str, path: str) -> bool:
     return re.search(anchored, path) is not None
 
 
+class RobotsUnavailable(RuntimeError):
+    """robots.txt could not be fetched after retries — caller decides policy."""
+
+
 async def _load_rules(url: str) -> RobotsRules:
     d = _domain(url)
     cached = _robots_cache.get(d)
     if cached is not None:
         return cached
     robots_url = f"{urlparse(url).scheme}://{d}/robots.txt"
-    text = ""
-    try:
-        async with httpx.AsyncClient(timeout=6, follow_redirects=True) as client:
-            resp = await client.get(robots_url)
-        if resp.status_code == 200:
-            text = resp.text
-    except (httpx.HTTPError, OSError):
-        text = ""  # unreachable robots.txt -> treat as no restrictions
+
+    text: str | None = None
+    for attempt in range(3):
+        try:
+            async with httpx.AsyncClient(
+                timeout=12, follow_redirects=True,
+                headers={"User-Agent": pick_user_agent(attempt)},
+            ) as client:
+                resp = await client.get(robots_url)
+            text = resp.text if resp.status_code == 200 else ""  # 404 == no rules
+            break
+        except (httpx.HTTPError, OSError):
+            if attempt < 2:
+                await asyncio.sleep(1.5 * (attempt + 1))
+
+    if text is None:
+        # genuinely unreachable. RFC 9309 says assume allowed, but we don't want
+        # a flaky network to silently unblock a site — cache nothing, raise so
+        # the caller can be conservative.
+        raise RobotsUnavailable(robots_url)
+
     rules = RobotsRules(text)
     _robots_cache[d] = rules
     return rules
@@ -131,7 +148,12 @@ async def _load_rules(url: str) -> RobotsRules:
 async def allowed_by_robots(url: str, user_agent: str = "*") -> bool:
     if not settings.respect_robots_txt:
         return True
-    rules = await _load_rules(url)
+    try:
+        rules = await _load_rules(url)
+    except RobotsUnavailable:
+        # can't confirm — refuse the fetch rather than risk crawling a
+        # disallowed path. The fallback chain (Travelpayouts / cache) covers it.
+        return False
     return rules.allowed(url, user_agent)
 
 
