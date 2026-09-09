@@ -94,6 +94,16 @@ class SourceAdapter(abc.ABC):
         t0 = loop.time()
         st = SourceStatus(source=self.name)
 
+        if getattr(self, "ROBOTS_DISALLOWED", False):
+            st.status = "unavailable"
+            st.detail = "site robots.txt disallows fare-search crawling — served from cache / API"
+            return ScrapeOutput([], st)
+
+        if getattr(self, "RECON_PENDING", False):
+            st.status = "unavailable"
+            st.detail = "adapter recon pending — served from cache"
+            return ScrapeOutput([], st)
+
         try:
             from playwright.async_api import async_playwright  # lazy
         except ImportError:
@@ -140,28 +150,50 @@ class SourceAdapter(abc.ABC):
             await ratelimit.acquire(url)
             ctx = await browser.new_context(user_agent=ratelimit.pick_user_agent(attempt))
             page = await ctx.new_page()
-            captured: list[Any] = []
+            captured: list[Any] = []  # asyncio tasks resolving to parsed JSON (or None)
+
+            async def _grab(resp: Any) -> Any:
+                try:
+                    return await resp.json()
+                except Exception:  # noqa: BLE001
+                    return None
 
             def _on_response(resp: Any) -> None:
                 ct = resp.headers.get("content-type", "")
                 if self.is_fare_xhr(resp.url, ct):
-                    captured.append(resp)
+                    # parse NOW — Playwright discards bodies if we wait too long
+                    captured.append(asyncio.ensure_future(_grab(resp)))
 
             page.on("response", _on_response)
             try:
-                await page.goto(url, timeout=settings.scrape_page_timeout_ms)
-                body = (await page.content()).lower()
-                if any(m in body for m in BLOCK_MARKERS):
-                    raise Blocked(f"{self.name}: block signature in page")
+                # SPAs stream ads/analytics forever — don't wait for "load"
+                await page.goto(url, timeout=settings.scrape_page_timeout_ms, wait_until="domcontentloaded")
+
+                # block detection: only trust a SHORT page (a challenge/interstitial,
+                # not a results page that merely mentions "captcha" in a script)
+                with contextlib.suppress(Exception):
+                    visible = (await page.inner_text("body")).lower()
+                    if len(visible) < 2500 and any(m in visible for m in BLOCK_MARKERS):
+                        raise Blocked(f"{self.name}: block/challenge page")
+
+                # give the fare XHR a chance to fire before we look
+                with contextlib.suppress(Exception):
+                    await page.wait_for_response(
+                        lambda r: self.is_fare_xhr(r.url, r.headers.get("content-type", "")),
+                        timeout=min(settings.scrape_page_timeout_ms, 20000),
+                    )
                 with contextlib.suppress(Exception):
                     await page.wait_for_selector(
                         self.results_ready_selector, timeout=settings.scrape_page_timeout_ms
                     )
 
                 # FAST path — the site's own fare JSON
-                for resp in reversed(captured):
+                for task in reversed(captured):
                     with contextlib.suppress(Exception):
-                        rows = self.parse_xhr(await resp.json(), corridor, day)
+                        payload = await task
+                        if payload is None:
+                            continue
+                        rows = self.parse_xhr(payload, corridor, day)
                         if rows:
                             return rows, "xhr"
 

@@ -14,9 +14,12 @@ about HTTP / streaming / DB / logging.
 | `app/main.py` | 09 API contract (`/`, `/api/corridors`, `/api/execute-audit`, `/api/runs`, `/api/import-csv`, `/api/report/{id}`) | done |
 | `pipeline/contract.py` | 1.6 normalise contract, 1.7 merge+dedupe | done |
 | `pipeline/scrape/base.py` | 1.1–1.14 adapter ABC, browser pool, XHR intercept, CSS fallback, retry/backoff, block detection | done |
-| `pipeline/scrape/ixigo.py` | per-source adapter | **done (only complete source)** |
-| `pipeline/scrape/{makemytrip,cleartrip,indigo,airindia,googleflights}.py` | per-source adapters | **stub — needs DevTools XHR recon (see `_stub.py`)** |
-| `pipeline/scrape/ratelimit.py` | 1.8 rate limiter, 1.9 robots.txt, 1.10 rotating UA | done |
+| `pipeline/scrape/cleartrip.py` | per-source adapter (JSON: `/flight/search/v2`) | **done · live · ~230 fares/route** |
+| `pipeline/scrape/googleflights.py` | per-source adapter (DOM aria-labels) | **done · live · ~60–110 fares/route** |
+| `pipeline/scrape/ixigo.py` | per-source adapter (parser kept) | **parser done · live DISABLED — robots.txt disallows `/search/result/`** |
+| `pipeline/scrape/makemytrip.py` | per-source adapter | stub — robots-disallowed + Akamai bot wall (docstring) |
+| `pipeline/scrape/{indigo,airindia}.py` | per-source adapters | stub — airline SPA, need form-submit automation (docstring) |
+| `pipeline/scrape/ratelimit.py` | 1.8 rate limiter, 1.9 robots.txt (hardened — fail-closed), 1.10 rotating UA | done |
 | `pipeline/scrape/travelpayouts.py` | 1.15–1.16 tier-1 fallback | done (needs token to fire) |
 | `pipeline/scrape/cache.py` | 1.17–1.18 tier-2 cache | done |
 | `pipeline/ingest.py` | 1.20–1.21 fallback tagging + graceful degradation | done |
@@ -34,18 +37,32 @@ about HTTP / streaming / DB / logging.
 
 ## Build-order position (feature-list "Build order")
 
-Stages **1–6, 8, 10** are implemented. Stage **7** (live scraper pool) is
-implemented for Ixigo + the full framework; the other five adapters are recon
-stubs. Stage **9** (AI models) has the training + inference code; the `.joblib`
-artifacts are intentionally absent until a real corpus exists — inference runs
-in transparent pass-through until then, so the index is still valid.
+Stages **1–9** are implemented. Stage **7** (live scraper pool): **2 sources
+scrape live today** (Cleartrip, Google Flights → ~300+ fares/route combined),
+the framework is complete, and the pipeline runs live end-to-end (`mode=auto` →
+`tier=live_scrape`). Stage **9** (AI models): trained artifacts present
+(`models/*.joblib`); retrain from `scripts/` when more data lands.
+
+### Ethics / responsible scraping
+
+- **robots.txt is honoured and fail-closed.** `ratelimit.py` normalises the file
+  first because `urllib.robotparser` silently drops rules after a blank line
+  (Ixigo's file does this) — that bug would have let us crawl a disallowed path.
+- **Ixigo live scraping is OFF** — their robots.txt disallows `/search/result/`
+  and `/flights/search`. `ROBOTS_DISALLOWED = True` on the adapter; data comes
+  from Travelpayouts / cache instead. The parser is retained for robots-permitted
+  pages or a future data-sharing agreement.
+- 1 request / `RATE_LIMIT_PER_DOMAIN_SEC` per domain, rotating realistic UA,
+  responses cached so re-runs don't re-hit sites. No CAPTCHA solving, no
+  bot-detection evasion — a block → back off to the fallback chain.
+- DGCA volume weights are downloaded, never scraped (official statistic).
 
 ## Turning a stub adapter into a real one
 
-1. Search a route on the site with DevTools → Network → XHR.
-2. Find the JSON response with the fare list → put its URL fragment in
-   `xhr_hints`, map its fields in `parse_xhr`.
-3. Put the address-bar URL in `search_url_template`.
-4. Delete `RECON_PENDING = True`.
-5. If the site has no clean fare JSON, implement `parse_dom` instead (see
-   `ixigo.py`).
+1. `python -m scripts.check_sources` to see current status.
+2. Search a route on the site with DevTools → Network → XHR; find the fare-list
+   JSON → put its URL fragment in `is_fare_xhr`, map fields in `parse_xhr`
+   (see `cleartrip.py`). No clean JSON → implement `parse_dom` (see
+   `googleflights.py` / `ixigo.py`).
+3. Put the results URL in `search_url`.
+4. Remove `RECON_PENDING` / `ROBOTS_DISALLOWED` (the latter only with permission).

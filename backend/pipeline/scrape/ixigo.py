@@ -1,15 +1,16 @@
 """
-Ixigo adapter — the one complete source.
+Ixigo adapter — parser kept, LIVE SCRAPING DISABLED (robots.txt).
 
-Refactored from the original standalone `scrape_ixigo` script:
-  * sync Playwright  -> async, driven by SourceAdapter
-  * CSV writer       -> returns FareRecord-shaped dicts
-  * infinite scroll  -> bounded by settings.scrape_target_flights
-  * DOM selectors preserved verbatim (.shadow-card, [data-testid="pricing"], ...)
+Ixigo's robots.txt disallows `/search/result/` and `/flights/search` — exactly
+the fare-search pages this adapter (and the original standalone script) used. We
+honour that: `ROBOTS_DISALLOWED = True` makes the pool skip Ixigo live and serve
+it from cache / Travelpayouts instead. (Python's `urllib.robotparser` actually
+fails *open* on Ixigo's malformed file — a blank line after `User-agent: *` — so
+pipeline/scrape/ratelimit.py hardens the check.)
 
-Ixigo renders fares client-side; the original script parsed the DOM, so that is
-this adapter's primary path (`parse_dom`). `is_fare_xhr` / `parse_xhr` are wired
-for the day the fare JSON endpoint is captured from DevTools.
+The DOM/XHR parsers below are retained: they still work against Ixigo's
+robots-permitted public fare pages (`/flights/<city-a>-<city-b>`), and are ready
+if MoSPI formalises access. Flip `ROBOTS_DISALLOWED` off only with permission.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ class IxigoAdapter(SourceAdapter):
     name = "ixigo"
     base_domain = "www.ixigo.com"
     results_ready_selector = '[data-testid="pricing"]'
+    ROBOTS_DISALLOWED = True  # /search/result/ is Disallow-ed — see module docstring
 
     # ------------------------------------------------------------------ URL
     def search_url(self, corridor: str, day: date) -> str:

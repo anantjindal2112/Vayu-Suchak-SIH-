@@ -39,11 +39,11 @@ cd backend && pytest -q
 
 | Working now (no accounts) | Needs you to add something |
 |---|---|
-| Full pipeline end-to-end on seeded cache | Kaggle "Flight Price Prediction (India)" CSV in `backend/data/kaggle/` → real `P0` + ML training |
-| Festival / IQR / Laspeyres + golden tests | DGCA airport-pair passenger CSV → real `Q0` |
-| SSE streaming console, `/api/*` contract | `TRAVELPAYOUTS_TOKEN` in `.env` → tier-1 fallback |
-| SQLite WAL persistence + failover | `PG_DSN` (Docker `postgres:16` or Neon) → primary DB |
-| Ixigo scraper (async adapter) | DevTools XHR recon for MakeMyTrip / Cleartrip / IndiGo / Air India / Google Flights |
+| Full pipeline **live** (`mode=auto` → real fares from Cleartrip + Google Flights, ~300+/route) | `TRAVELPAYOUTS_TOKEN` in `.env` → tier-1 fallback |
+| Real `P0` (Kaggle) + real `Q0` (DGCA), 32 routes, both ML models trained | `PG_DSN` (Docker `postgres:16` or Neon) → primary DB (SQLite works now) |
+| Festival / IQR / Laspeyres + golden tests, SSE console, all `/api/*` | MoSPI CPI-Transport series for the chart overlay |
+| robots.txt honoured (fail-closed); rate limits; cache | IndiGo / Air India adapters (airline SPAs — need form automation) |
+| Cleartrip + Google Flights adapters live; Ixigo parser (live off per robots.txt) | MakeMyTrip (robots-disallowed + Akamai) |
 
 See `backend/README.md` for module-by-module status and `docs/` for the spec.
 
