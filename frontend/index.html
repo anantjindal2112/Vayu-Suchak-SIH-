@@ -1249,7 +1249,7 @@
 
             <div class="badges" id="badges">
               <span class="badge" id="srcBadge"><span class="bdot scrape"></span> <span class="src-txt">playwright scrape</span></span>
-              <span class="badge"><span class="bdot postgres"></span> postgres</span>
+              <span class="badge" id="dbBadge"><span class="bdot postgres"></span> <span class="db-txt">database</span></span>
             </div>
             <div class="repro-seal" id="reproSeal" hidden>
               <span class="seal-run">RUN —</span>
@@ -1876,7 +1876,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
   const setBusy = (on) => { if (consolePanel && !reduce) consolePanel.classList.toggle('busy', on); };
 
   /* ---- the orchestrator ------------------------------------- */
-  async function runAudit() {
+  async function legacyRunAudit() {
     if (busy) return;
     busy = true;
     lockBtn();
@@ -2030,6 +2030,160 @@ document.getElementById('devToggle').addEventListener('click', () => {
     hasRun = true;
     busy = false;
     unlockBtn();
+  }
+
+
+  /* ============================================================
+     LIVE runAudit — drives the choreography from the real backend
+     SSE stream (/api/execute-audit). Falls back to legacyRunAudit()
+     if the backend is unreachable or a CSV is loaded.
+     ============================================================ */
+  const NODE_OF = { INGEST: 0, FESTIVAL: 1, IQR: 2, LASPEYRES: 3, DB: 4 };
+
+  async function runAudit() {
+    if (busy) return;
+    const s = VS.getState();
+    const mode = new URLSearchParams(location.search).get('mode')
+              || localStorage.getItem('vsMode') || 'cache';
+    const imported = !!(VS.viz && VS.viz.isImported && VS.viz.isImported());
+    if (imported || mode === 'legacy') return legacyRunAudit();
+
+    busy = true; lockBtn(); setBusy(true);
+
+    const srcBadge = document.getElementById('srcBadge');
+    if (srcBadge) {
+      const bd = srcBadge.querySelector('.bdot'); if (bd) bd.className = 'bdot scrape';
+      const t = srcBadge.querySelector('.src-txt');
+      if (t) t.textContent = mode === 'cache' ? 'cache snapshot' : 'live scrape';
+    }
+
+    const fresh = !(hasRun && app.classList.contains('is-live'));
+    runCount++;
+    app.classList.remove('flash'); void app.offsetWidth; app.classList.add('flash');
+    setDot('running', 'RUNNING');
+    app.classList.add('is-live');
+    resetForBoot();
+    if (fresh) revealPanels();
+    if (VS.f9 && VS.f9.onRunStart) VS.f9.onRunStart(s.corridor, null);
+    document.querySelectorAll('.status-strip [data-to]').forEach((el, i) =>
+      countUp(el, parseFloat(el.dataset.to), 600 + i * 50, el.dataset.dec ? +el.dataset.dec : undefined));
+    VS.clearConsole(); VS.resetClock(); VS.showCursor();
+    if (fresh) await VS.runBios();
+    if (VS.viz) { VS.viz.setCorridor(s.corridor); VS.viz.travelRunning(true); }
+
+    let iqrShape = null, gotAnyStage = false, lastNode = -1;
+    const advanceTo = (ni) => {
+      for (let j = lastNode + 1; j < ni; j++) setNode(j, 'done');
+      if (ni > lastNode) { setNode(ni, 'active'); lastNode = ni; }
+    };
+
+    const done = await new Promise((resolve) => {
+      const q = new URLSearchParams({
+        corridor: s.corridor, start: s.start, end: s.end,
+        k_factor: s.kFactor, mode: mode === 'cache' ? 'cache' : 'auto',
+      });
+      let es;
+      try { es = new EventSource('/api/execute-audit?' + q); }
+      catch (err) { resolve(null); return; }
+
+      es.onmessage = (e) => {
+        let d; try { d = JSON.parse(e.data); } catch (err) { return; }
+        gotAnyStage = true;
+
+        const isFallback = d.stage === 'INGEST' && /fallback|degraded|cache|travelpayouts/i.test(d.message);
+        VS.appendLine(d.stage, d.message, { fallback: isFallback });
+        VS.showCursor();
+
+        if (d.stage in NODE_OF) advanceTo(NODE_OF[d.stage]);
+
+        if (d.stage === 'INGEST') {
+          if (VS.f9 && VS.f9.applySources) VS.f9.applySources(d.sources, d.ingestion_source);
+          setNode(0, 'done', (d.fares != null ? d.fares + ' fares' : (d.ingestion_source || 'done')));
+        } else if (d.stage === 'FESTIVAL') {
+          setNode(1, 'done', (d.flagged || 0) + ' flagged');
+        } else if (d.stage === 'IQR') {
+          const all = (d.clean_prices || []).concat(d.anomaly_prices || []);
+          const f = d.fences || {};
+          iqrShape = {
+            lower: f.lower_fence, upper: f.upper_fence, IQR: f.IQR, Q1: f.Q1, Q3: f.Q3,
+            anomalies: d.anomaly_prices || [], clean: d.clean_prices || [],
+            low: d.excluded_low || 0, high: d.excluded_high || 0,
+          };
+          if (VS.viz && all.length) {
+            try { VS.viz.drawHistogram(all, iqrShape); VS.viz.drawAnomTable(iqrShape); } catch (err) {}
+          }
+          setNode(2, 'done', 'k' + (+s.kFactor).toFixed(1) + ' · ' + (d.anomalies || 0) + ' excl');
+        } else if (d.stage === 'LASPEYRES') {
+          if (VS.fx && VS.fx.rise) VS.fx.rise();
+          splitFlapTo(curIndex, d.index, 900);
+          flap.classList.remove('punch'); void flap.offsetWidth; flap.classList.add('punch');
+          readoutPanel.classList.add('complete');
+          if (!reduce) { readoutPanel.classList.remove('scan'); void readoutPanel.offsetWidth; readoutPanel.classList.add('scan'); setTimeout(function () { readoutPanel.classList.remove('scan'); }, 800); }
+          countUp(exfestVal, d.index_ex_festival != null ? d.index_ex_festival : d.index, 700, 2);
+          const fc = d.festival_component || 0;
+          deltaChip.hidden = Math.abs(fc) < 1.0;
+          deltaChip.textContent = '▼ ' + fc.toFixed(2);
+          metaLine.textContent = metaFor(d.index);
+          if (VS.viz && VS.viz.setSubIndex) VS.viz.setSubIndex(s.corridor, d.index);
+          setNode(3, 'done', (+d.index).toFixed(2));
+          curIndex = d.index;
+        } else if (d.stage === 'DB') {
+          setNode(4, 'done', d.db_target || 'db');
+          const dbB = document.getElementById('dbBadge');
+          if (dbB) {
+            const t = d.db_target === 'postgres' ? 'postgres'
+                    : d.db_target === 'sqlite_fallback' ? 'sqlite (wal)' : (d.db_target || 'database');
+            dbB.querySelector('.db-txt').textContent = t;
+            dbB.querySelector('.bdot').className = 'bdot ' + (d.db_target === 'postgres' ? 'postgres' : 'scrape');
+          }
+          badges.classList.add('in');
+        }
+
+        if (d.done) { es.close(); resolve(d.error ? null : d); }
+      };
+
+      es.onerror = function () {
+        es.close();
+        resolve(gotAnyStage ? '__partial__' : null);
+      };
+    });
+
+    if (done === null && !gotAnyStage) {
+      VS.appendLine('SYSTEM', 'backend unreachable — running local estimate', { fallback: true });
+      busy = false;
+      return legacyRunAudit();
+    }
+
+    const d = (done && done !== '__partial__') ? done : {};
+    const runId = d.run_id || hex(8);
+    runidEl.textContent = 'run ' + String(runId).slice(0, 8);
+
+    if (d.index != null) {
+      drawHistory(d.index, d.index_ex_festival);
+      seal.querySelector('.seal-run').textContent = 'RUN ' + String(runId).slice(0, 8);
+      seal.querySelector('.seal-sha').textContent = 'SHA ' + hex(4);
+      seal.hidden = false; seal.classList.add('in');
+      if (d.annotation) await VS.appendLine('EXPLAIN', d.annotation);
+    }
+    VS.removeCursor();
+    if (VS.viz) VS.viz.travelRunning(false);
+    if (VS.fx && VS.fx.chime) VS.fx.chime();
+    setDot(d.index != null ? 'ok' : 'warn', d.index != null ? 'COMPLETE' : 'INCOMPLETE');
+    consoleChip.textContent = 'done';
+    setBusy(false);
+
+    if (d.index != null && VS.f9 && VS.f9.onComplete) {
+      const cr = d.corridor_row || {};
+      VS.f9.onComplete({
+        runId: runId, corridor: s.corridor, index: d.index, exf: d.index_ex_festival,
+        k: s.kFactor, excl: d.anomalies || 0,
+        lower: (d.fences || {}).lower_fence, upper: (d.fences || {}).upper_fence,
+        fest: d.festival_component || 0, festFlags: d.festival_flagged || 0,
+        start: s.start, end: s.end, nFares: d.records_ingested || null, imported: false,
+        iqr: iqrShape, Pt: cr.Pt, P0: cr.P0, Q0: cr.Q0, priceRelative: d.index_ex_festival,
+      });
+    }
+    hasRun = true; busy = false; unlockBtn();
   }
 
   VS.runAudit = runAudit;
@@ -3121,6 +3275,27 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       VS.f9._history.push({ idx: run.index, exf: run.exf, corr: run.corridor });
       pushSnapshot({ index: run.index, exf: run.exf, corridor: run.corridor, lower: run.lower, upper: run.upper });
     },
+    applySources(sources, ingestionSource) {
+      const NAME = { googleflights: 'gflights' };
+      const MAP = { ok: 'live', degraded: 'slow', blocked: 'block', error: 'block',
+                    unavailable: 'cache', pending: 'idle' };
+      const entries = sources && typeof sources === 'object' ? Object.entries(sources) : [];
+      if (!entries.length) {
+        // cache / travelpayouts run — no live pool
+        const st = /cache/i.test(ingestionSource || '') ? 'cache' : 'cache';
+        srcRows.forEach((r) => setSource(r.dataset.src, st));
+        if (srcChip) srcChip.textContent = ingestionSource || 'cache';
+        return;
+      }
+      let live = 0;
+      entries.forEach(([name, s]) => {
+        const key = NAME[name] || name;
+        const state = MAP[s && s.status] || 'idle';
+        if (state === 'live') live++;
+        setSource(key, state, s && s.latency_ms ? Math.round(s.latency_ms) : null);
+      });
+      if (srcChip) srcChip.textContent = live + '/' + entries.length + ' live';
+    },
     pickBlockedSource() {
       // a CSV extract is not a live scrape — nothing to block
       if (VS.viz && VS.viz.isImported && VS.viz.isImported()) return null;
@@ -3723,6 +3898,89 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
 
 <div id="reportSheet"></div>
 <div id="csvSheet"></div>
+
+<script>
+/* ============================================================
+   STAGE F10 — live backend glue: corridors, run history.
+   (runAudit itself is wired in F4. CSV import stays client-side.)
+   ============================================================ */
+(function () {
+  const API = '';
+
+  /* ---- populate the route selectors from /api/corridors ---- */
+  async function loadCorridors() {
+    let data;
+    try {
+      const r = await fetch(API + '/api/corridors', { cache: 'no-store' });
+      if (!r.ok) return;
+      data = await r.json();
+    } catch (e) { return; }
+    const routes = (data.corridors || []).filter((c) => /^[A-Z]{3}-[A-Z]{3}$/.test(c));
+    if (!routes.length) return;
+
+    const adj = {};
+    routes.forEach((c) => {
+      const [a, b] = c.split('-');
+      (adj[a] = adj[a] || new Set()).add(b);
+    });
+    const airports = Object.keys(adj).sort();
+
+    const originEl = document.getElementById('origin');
+    const destEl = document.getElementById('dest');
+    const corrEl = document.getElementById('corridor');
+    if (!originEl || !destEl || !corrEl) return;
+
+    const opt = (v) => { const o = document.createElement('option'); o.value = v; o.textContent = v; return o; };
+    const cur = corrEl.value && routes.includes(corrEl.value) ? corrEl.value : routes[0];
+    const [co, cd] = cur.split('-');
+
+    originEl.innerHTML = ''; airports.forEach((a) => originEl.appendChild(opt(a)));
+    corrEl.innerHTML = ''; routes.forEach((c) => corrEl.appendChild(opt(c)));
+
+    const fillDest = (o, keep) => {
+      const parts = [...(adj[o] || [])].sort();
+      destEl.innerHTML = ''; parts.forEach((p) => destEl.appendChild(opt(p)));
+      destEl.value = keep && parts.includes(keep) ? keep : parts[0];
+    };
+
+    originEl.value = co; fillDest(co, cd); corrEl.value = cur;
+
+    // rebind: keep #corridor + state in sync when the visible selects change
+    const sync = () => {
+      corrEl.value = originEl.value + '-' + destEl.value;
+      corrEl.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    originEl.addEventListener('change', () => { fillDest(originEl.value, destEl.value); sync(); });
+    destEl.addEventListener('change', sync);
+    corrEl.dispatchEvent(new Event('change', { bubbles: true }));
+    window.__vsCorridors = routes;
+  }
+
+  /* ---- seed the history chart from past runs -------------- */
+  async function loadHistory() {
+    if (!(window.VS && VS.viz && VS.viz.pushHistory)) return;
+    let rows;
+    try {
+      const r = await fetch(API + '/api/runs?limit=20', { cache: 'no-store' });
+      if (!r.ok) return;
+      rows = await r.json();
+    } catch (e) { return; }
+    if (!Array.isArray(rows) || !rows.length) return;
+    rows.slice().reverse().forEach((row) => {
+      const idx = Number(row.index_value);
+      const exf = row.index_ex_festival != null ? Number(row.index_ex_festival) : idx;
+      if (isFinite(idx)) {
+        try { VS.viz.pushHistory(idx, exf); } catch (e) {}
+        if (VS.f9 && VS.f9._history) VS.f9._history.push({ idx, exf, corr: row.corridor });
+      }
+    });
+  }
+
+  const boot = () => { loadCorridors(); loadHistory(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+</script>
 
 </body>
 </html>

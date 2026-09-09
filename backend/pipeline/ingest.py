@@ -72,7 +72,10 @@ async def fetch_fares(corridor: str, days: list[date], *, mode: Mode = "auto") -
     pool: PoolResult | None = None
     records: list[FareRecord] = []
     if mode in ("auto", "live"):
-        pool = await scrape_pool(corridor, days)
+        # a monthly CPI input doesn't need every day live-scraped — sample up to
+        # 3 evenly-spaced days from the window, keep the run to ~30s
+        sample = days if len(days) <= 3 else [days[0], days[len(days) // 2], days[-1]]
+        pool = await scrape_pool(corridor, sample)
         records = list(pool.records)
         tiers.append("live_scrape")
         notes.append(f"live: {len(records)} fares from {pool.sources_ok or 'no source'}")

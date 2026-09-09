@@ -34,6 +34,15 @@ def sse(stage: str, message: str, **extra: Any) -> str:
     return f"data: {json.dumps(payload, default=str)}\n\n"
 
 
+def _sample(values: list[float], cap: int = 600) -> list[float]:
+    """Cap a price list for the SSE payload (histogram only needs the shape)."""
+    vals = [round(float(v), 2) for v in values]
+    if len(vals) <= cap:
+        return vals
+    step = len(vals) / cap
+    return [vals[int(i * step)] for i in range(cap)]
+
+
 async def run_audit(params) -> AsyncIterator[str]:
     run_id = str(uuid.uuid4())
     started = datetime.now(timezone.utc)
@@ -52,6 +61,7 @@ async def run_audit(params) -> AsyncIterator[str]:
     yield sse(
         "INGEST",
         ingest.summary(),
+        fares=len(records),
         ingestion_source=ingest.ingestion_source,
         tiers=ingest.tiers_used,
         sources=ingest.pool.to_dict()["sources"] if ingest.pool else {},
@@ -79,6 +89,15 @@ async def run_audit(params) -> AsyncIterator[str]:
         f"({iqr_res.excluded_low} low, {iqr_res.excluded_high} high)",
         fences=f.to_dict(),
         anomalies=iqr_res.excluded_total,
+        excluded_low=iqr_res.excluded_low,
+        excluded_high=iqr_res.excluded_high,
+        clean_prices=_sample([r.price for r in iqr_res.clean]),
+        anomaly_prices=_sample([r.price for r in iqr_res.anomalies]),
+        anomaly_rows=[
+            {"airline": r.airline, "flight": r.flight_number, "price": r.price,
+             "reason": r.exclusion_reason, "source": r.source}
+            for r in iqr_res.anomalies[:40]
+        ],
     )
     await asyncio.sleep(_PAUSE)
 
@@ -107,6 +126,8 @@ async def run_audit(params) -> AsyncIterator[str]:
         yield sse("NOWCAST", nowcast.note, imputed=0, model_loaded=nowcast.loaded)
     await asyncio.sleep(_PAUSE)
 
+    per_route = idx.to_dict()["per_route"]
+    corridor_row = next((r for r in per_route if r.get("route") == corridor), None)
     yield sse(
         "LASPEYRES",
         f"{idx.routes_matched} routes · Index = {idx.index} · "
@@ -114,7 +135,10 @@ async def run_audit(params) -> AsyncIterator[str]:
         index=idx.index,
         index_ex_festival=idx.index_ex_festival,
         festival_component=idx.festival_component,
-        per_route=idx.to_dict()["per_route"],
+        base_period=base_period,
+        routes_matched=idx.routes_matched,
+        per_route=per_route,
+        corridor_row=corridor_row,
     )
     await asyncio.sleep(_PAUSE)
 
@@ -152,8 +176,16 @@ async def run_audit(params) -> AsyncIterator[str]:
         ml_flagged=integ.flagged_count,
         imputed=nowcast.imputed_count,
         ingestion_source=ingest.ingestion_source,
+        tiers=ingest.tiers_used,
         db_target=target,
         annotation=note.summary,
+        fences=f.to_dict(),
+        festival_flagged=fcount,
+        festival_breakdown=breakdown,
+        routes_matched=idx.routes_matched,
+        per_route=per_route,
+        corridor_row=corridor_row,
+        records_ingested=len(ingest.records),
         elapsed_ms=int((datetime.now(timezone.utc) - started).total_seconds() * 1000),
     )
 
