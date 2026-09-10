@@ -215,14 +215,18 @@ class SourceAdapter(abc.ABC):
 # --------------------------------------------------------------------------
 #  adapter registry
 # --------------------------------------------------------------------------
-def get_adapters() -> list[SourceAdapter]:
-    """All six adapters, in fan-out order. Import here to avoid cycles."""
+def get_adapters() -> list:
+    """Every adapter, in fan-out order. Import here to avoid cycles.
+    Mix of Playwright `SourceAdapter` and direct-API `ApiSourceAdapter` — the
+    pool only needs `.name` and `async scrape(corridor, days)`."""
     from pipeline.scrape.airindia import AirIndiaAdapter
+    from pipeline.scrape.akasa import AkasaAdapter
     from pipeline.scrape.cleartrip import CleartripAdapter
     from pipeline.scrape.googleflights import GoogleFlightsAdapter
     from pipeline.scrape.indigo import IndiGoAdapter
     from pipeline.scrape.ixigo import IxigoAdapter
     from pipeline.scrape.makemytrip import MakeMyTripAdapter
+    from pipeline.scrape.yatra import YatraAdapter
 
     return [
         IxigoAdapter(),
@@ -230,8 +234,11 @@ def get_adapters() -> list[SourceAdapter]:
         CleartripAdapter(),
         IndiGoAdapter(),
         AirIndiaAdapter(),
+        AkasaAdapter(),
         GoogleFlightsAdapter(),
+        YatraAdapter(),
     ]
 
 
-ADAPTERS = ("ixigo", "makemytrip", "cleartrip", "indigo", "airindia", "googleflights")
+ADAPTERS = ("ixigo", "makemytrip", "cleartrip", "indigo", "airindia", "akasa",
+            "googleflights", "yatra")

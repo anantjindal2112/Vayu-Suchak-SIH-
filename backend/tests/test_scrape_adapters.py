@@ -8,10 +8,12 @@ from datetime import date
 from pathlib import Path
 
 from pipeline.scrape.airindia import parse_air_bounds
+from pipeline.scrape.akasa import parse_availability
 from pipeline.scrape.cleartrip import CleartripAdapter
 from pipeline.scrape.googleflights import _parse_label
 from pipeline.scrape.indigo import parse_search_response
 from pipeline.scrape.ixigo import IxigoAdapter
+from pipeline.scrape.yatra import parse_get_fare
 
 DAY = date(2026, 9, 25)
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -168,21 +170,80 @@ def test_indigo_parse_search_response():
     assert r["departure_ts"].startswith("2026-10-02")
 
 
-def test_indigo_drops_alternate_airports():
-    # fixture's first journey is DXN (Noida) -> BOM; must not appear as DEL-BOM
+def test_indigo_groups_alt_airports_to_the_metro():
+    # fixture has DXN (Noida) -> BOM and HDO -> NMI journeys — Noida/Hindon are
+    # the Delhi catchment, Navi Mumbai is Mumbai, so these ARE DEL-BOM fares.
     rows = parse_search_response(_indigo_payload(), "DEL-BOM", OCT2)
-    assert all("DXN" not in (r.get("flight_no") or "") for r in rows)
-    # every row's implied origin is the requested one
-    payload = _indigo_payload()
-    kept_keys = {r["flight_no"] for r in rows}
-    for j in payload["data"]["trips"][0]["journeysAvailable"]:
-        d = j["designator"]
-        if d["origin"] != "DEL" or d["destination"] != "BOM":
-            ident = j["segments"][0].get("identifier") or {}
-            assert f"6E-{ident.get('identifier')}" not in kept_keys or d["origin"] == "DEL"
+    assert len(rows) >= 3
+    assert all(r["airline"] == "6E" and r["price"] > 0 for r in rows)
+
+
+def test_indigo_rejects_a_genuinely_different_route():
+    assert parse_search_response(_indigo_payload(), "BLR-CCU", OCT2) == []
 
 
 def test_indigo_adapter_is_robots_disallowed():
     from pipeline.scrape.indigo import IndiGoAdapter
 
     assert IndiGoAdapter().ROBOTS_DISALLOWED is True
+
+
+# --- Yatra: real get-fare payload (all carriers, base/total split) ---------
+def _yatra_payload():
+    return json.loads((FIXTURES / "yatra_get_fare.json").read_text())
+
+
+def test_yatra_parse_get_fare_covers_all_carriers():
+    rows = parse_get_fare(_yatra_payload(), "DEL-BOM")
+    # 5 dates × 5 carriers in the fixture
+    assert len(rows) == 25
+    carriers = {r["carrier"] for r in rows}
+    assert carriers == {"6E", "AI", "QP", "SG", "IX"}
+    assert all(r["source"] == "yatra" for r in rows)
+
+
+def test_yatra_keeps_base_total_split_and_stops():
+    rows = parse_get_fare(_yatra_payload(), "DEL-BOM")
+    r = next(x for x in rows if x["carrier"] == "6E")   # IndiGo routes via AMD in the fixture
+    assert r["price"] == 6090
+    assert r["base_fare"] == 4521
+    assert r["taxes"] == r["price"] - r["base_fare"]
+    assert r["stops"] == 1
+    assert r["departure_ts"].startswith("2026-10-0")
+    qp = next(x for x in rows if x["carrier"] == "QP")
+    assert qp["stops"] == 0                             # Akasa nonstop
+
+
+def test_yatra_rejects_error_and_wrong_route():
+    assert parse_get_fare({"isError": True, "day": {}}, "DEL-BOM") == []
+    assert parse_get_fare(_yatra_payload(), "MAA-CCU") == []
+
+
+# --- Akasa: real Navitaire availability payload ---------------------------
+def _akasa_payload():
+    return json.loads((FIXTURES / "akasa_availability.json").read_text())
+
+
+def test_akasa_parse_availability():
+    rows = parse_availability(_akasa_payload(), "DEL-BOM", OCT2)
+    # DEL|BOM (6) + DEL|NMI (3) + DXN|NMI (1) — all Delhi↔Mumbai metro
+    assert len(rows) == 10
+    assert all(r["carrier"] == "QP" and r["source"] == "akasa" for r in rows)
+    r = min(rows, key=lambda x: x["price"])
+    assert r["flight_no"].startswith("QP-")
+    assert r["price"] > 0
+    assert any(x["stops"] == 0 for x in rows)      # at least one nonstop
+
+
+def test_akasa_breaks_out_udf():
+    rows = parse_availability(_akasa_payload(), "DEL-BOM", OCT2)
+    r = next(x for x in rows if x["base_fare"] and x["udf"])
+    assert r["base_fare"] > 0
+    assert r["udf"] > 0
+    # base + taxes + udf reconciles to the total
+    assert r["base_fare"] + r["taxes"] + r["udf"] == r["price"]
+
+
+def test_akasa_rejects_wrong_route():
+    assert parse_availability(_akasa_payload(), "BLR-CCU", OCT2) == []
+    assert parse_availability({}, "DEL-BOM", OCT2) == []

@@ -32,6 +32,24 @@ CITY_TO_IATA: dict[str, str] = {
 
 _PAREN = re.compile(r"\s*\([^)]*\)\s*$")
 
+# second/third airports that serve the same metro — a DEL→NMI (Navi Mumbai) fare
+# is a Delhi–Mumbai fare for index purposes. Maps the alt airport to the metro.
+AIRPORT_TO_METRO: dict[str, str] = {
+    "NMI": "BOM",           # Navi Mumbai
+    "DXN": "DEL",           # Noida (Jewar)
+    "HDO": "DEL",           # Hindon (Ghaziabad)
+}
+
+
+def metro(code: str) -> str:
+    """Airport IATA -> the metro code the index groups it under."""
+    c = str(code).strip().upper()
+    return AIRPORT_TO_METRO.get(c, c)
+
+
+def same_metro(a: str, b: str) -> bool:
+    return metro(a) == metro(b)
+
 
 def city_to_iata(city: str) -> str | None:
     c = str(city).strip().upper()

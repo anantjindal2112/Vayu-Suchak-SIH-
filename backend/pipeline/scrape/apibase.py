@@ -63,6 +63,16 @@ class ApiSourceAdapter(abc.ABC):
     ) -> list[dict]:
         """One API round-trip for (corridor, day) -> loosely-shaped fare dicts."""
 
+    async def fetch_all(
+        self, client: httpx.AsyncClient, corridor: str, days: list[date]
+    ) -> list[dict] | None:
+        """
+        Optional: fetch every requested day in ONE request (some endpoints take a
+        date range). Return the rows, or None to fall back to per-day `fetch_raw`.
+        Rows for departure dates not in `days` are filtered out by the caller.
+        """
+        return None
+
     async def prepare(self, client: httpx.AsyncClient, corridor: str) -> None:
         """Optional one-time setup per run (e.g. mint a guest session token)."""
         return
@@ -88,8 +98,14 @@ class ApiSourceAdapter(abc.ABC):
                 follow_redirects=True,
             ) as client:
                 await self.prepare(client, corridor)
-                for day in days:
-                    raw.extend(await self._one_day(client, corridor, day))
+                await ratelimit.acquire(f"https://{self.base_domain}/")
+                ranged = await self.fetch_all(client, corridor, days)
+                if ranged is not None:
+                    wanted = {d.isoformat() for d in days}
+                    raw = [r for r in ranged if str(r.get("departure_ts", ""))[:10] in wanted]
+                else:
+                    for day in days:
+                        raw.extend(await self._one_day(client, corridor, day))
         except Blocked as exc:
             st.status = "blocked"
             st.detail = str(exc)

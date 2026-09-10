@@ -27,6 +27,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from pipeline.geo import same_metro
 from pipeline.scrape._stub import StubAdapter
 
 
@@ -57,8 +58,9 @@ def parse_search_response(payload: Any, corridor: str, day: date) -> list[dict]:
     rows: list[dict] = []
     for journey in trips[0].get("journeysAvailable") or []:
         desg = journey.get("designator") or {}
-        if desg.get("origin") != o_want or desg.get("destination") != d_want:
-            continue  # drop alternate airports (DXN Noida, HDO Hindon, ...)
+        if not (same_metro(desg.get("origin", ""), o_want)
+                and same_metro(desg.get("destination", ""), d_want)):
+            continue  # keep DXN/HDO (Delhi-area) & NMI (Mumbai) as the metro
 
         econ = [
             pf.get("totalFareAmount")
