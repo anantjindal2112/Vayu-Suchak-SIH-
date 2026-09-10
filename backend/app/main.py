@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from config import REPO_ROOT, settings
 from app.models import AuditParams, CorridorList
-from app.orchestrator import run_audit
+from app.orchestrator import run_audit, sse
 from pipeline import festival, iqr, laspeyres
 from pipeline.clean import sanitize_csv_bytes
 from pipeline.persistence import fetch_run, fetch_runs, persist_run
@@ -55,9 +55,28 @@ def corridors() -> CorridorList:
 
 
 @app.get("/api/execute-audit")
-async def execute_audit(params: AuditParams = Depends()) -> StreamingResponse:
+async def execute_audit(
+    corridor: str, start: str, end: str,
+    k_factor: float | None = None, mode: str = "auto",
+) -> StreamingResponse:
+    """Validate the params inside the stream so a bad request shows up as an
+    error line in the dashboard console, not an opaque 'backend unreachable'."""
+    async def _stream():
+        try:
+            params = AuditParams(
+                corridor=corridor, start=start, end=end,
+                k_factor=k_factor if k_factor and k_factor > 0 else settings.k_factor_default,
+                mode=mode,
+            )
+        except Exception as exc:  # noqa: BLE001 — pydantic ValidationError et al.
+            msg = str(exc).split("\n")[1].strip() if "\n" in str(exc) else str(exc)
+            yield sse("SYSTEM", f"invalid audit parameters — {msg}", done=True, error=True)
+            return
+        async for line in run_audit(params):
+            yield line
+
     return StreamingResponse(
-        run_audit(params), media_type="text/event-stream", headers=_SSE_HEADERS
+        _stream(), media_type="text/event-stream", headers=_SSE_HEADERS
     )
 
 

@@ -1113,11 +1113,11 @@
 
     <!-- LIVE status strip -->
     <div class="status-strip lv">
-      <div class="tile"><span class="t-label">Stages</span><span class="t-value"><span class="t-num" data-tile="nodes" data-to="5">0</span><span class="u">/5</span></span></div>
-      <div class="tile"><span class="t-label">Scrape RTT</span><span class="t-value"><span class="t-num" data-tile="latency" data-to="2.4" data-dec="1">0</span><span class="u"> s</span></span></div>
-      <div class="tile"><span class="t-label">Throughput</span><span class="t-value"><span class="t-num" data-tile="throughput" data-to="64">0</span><span class="u"> rec/s</span></span></div>
-      <div class="tile"><span class="t-label">Queue</span><span class="t-value"><span class="t-num" data-tile="queue">0</span></span></div>
-      <div class="tile"><span class="t-label">Integrity</span><span class="t-value"><span class="t-num" data-tile="integrity" data-to="99.4" data-dec="1">0</span><span class="u"> %</span></span></div>
+      <div class="tile"><span class="t-label">Stages</span><span class="t-value"><span class="t-num" data-tile="nodes">0</span><span class="u">/5</span></span></div>
+      <div class="tile"><span class="t-label">Scrape RTT</span><span class="t-value"><span class="t-num" data-tile="latency" data-dec="1">·</span><span class="u"> s</span></span></div>
+      <div class="tile"><span class="t-label">Throughput</span><span class="t-value"><span class="t-num" data-tile="throughput">·</span><span class="u"> rec/s</span></span></div>
+      <div class="tile"><span class="t-label">Queue</span><span class="t-value"><span class="t-num" data-tile="queue">·</span></span></div>
+      <div class="tile"><span class="t-label">Integrity</span><span class="t-value"><span class="t-num" data-tile="integrity" data-dec="1">·</span><span class="u"> %</span></span></div>
       <div class="tile"><span class="t-label">Clock</span><span class="t-value"><span class="t-num" data-tile="clock">14:22:07</span></span></div>
     </div>
 
@@ -1218,10 +1218,8 @@
           </svg>
           <div class="arc-tip" id="arcTip"></div>
           <div class="map-legend">
-            <span class="k"><span class="sw"></span> near base</span>
-            <span class="k"><span class="sw g2"></span> elevated</span>
-            <span class="k"><span class="sw g3"></span> inflated</span>
-            <span class="k"><span class="sw dim"></span> out of scope this run</span>
+            <span class="k"><span class="sw"></span> selected corridor</span>
+            <span class="k">hover a link for today’s sub-index</span>
             <span class="k" id="mapSelLabel">selected: DEL–BOM</span>
           </div>
         </div>
@@ -1865,6 +1863,17 @@ document.getElementById('devToggle').addEventListener('click', () => {
     const imported = !!(VS.viz && VS.viz.isImported && VS.viz.isImported());
     if (imported) return runImportedAudit(s);
 
+    // guard the date range before we open the stream
+    const dayspan = Math.round((new Date(s.end) - new Date(s.start)) / 86400000);
+    if (!(dayspan >= 0)) {
+      if (VS.toast) VS.toast('warn', 'Check the date range', 'end date is before the start date');
+      return;
+    }
+    if (dayspan > 100) {
+      if (VS.toast) VS.toast('warn', 'Date range too wide', `${dayspan} days — the audit window is capped at 100 days`);
+      return;
+    }
+
     busy = true; lockBtn(); setBusy(true);
 
     const srcBadge = document.getElementById('srcBadge');
@@ -1958,6 +1967,15 @@ document.getElementById('devToggle').addEventListener('click', () => {
           if (VS.viz && all.length) {
             try { VS.viz.drawHistogram(all, iqrShape); VS.viz.drawAnomTable(iqrShape); } catch (err) {}
           }
+          // top ticker → this corridor's own scraped fares
+          if (VS.viz && VS.viz.setRunTape) {
+            const fen = { lower: f.lower_fence, upper: f.upper_fence, Q1: f.Q1, Q3: f.Q3 };
+            const keptRows = (d.clean_rows && d.clean_rows.length)
+              ? d.clean_rows
+              : (d.clean_prices || []).map((p) => ({ price: p }));
+            VS.viz.setRunTape(s.corridor, keptRows, d.anomaly_rows || [], fen);
+            if (window.__renderTicker) window.__renderTicker();
+          }
           if (ingestedN) {
             const kept = Math.max(0, ingestedN - (d.anomalies || 0));
             setTile('integrity', +(100 * kept / ingestedN).toFixed(1), 1);
@@ -2006,11 +2024,22 @@ document.getElementById('devToggle').addEventListener('click', () => {
     });
 
     if (done === null && !gotAnyStage) {
-      VS.appendLine('SYSTEM', 'backend unreachable — start the API server and retry', { fallback: true });
+      VS.appendLine('SYSTEM', 'no response from the API server (is run.py running on :8000?)', { fallback: true });
       VS.removeCursor();
       if (VS.viz) VS.viz.travelRunning(false);
-      setDot('warn', 'BACKEND OFFLINE');
+      setDot('warn', 'API OFFLINE');
       consoleChip.textContent = 'offline';
+      if (VS.toast) VS.toast('err', 'API server not responding', 'start the backend: python run.py');
+      setBusy(false);
+      hasRun = false; busy = false; unlockBtn();
+      return;
+    }
+    // the stream delivered only an error frame (bad params etc.)
+    if (done === null && gotAnyStage) {
+      VS.removeCursor();
+      if (VS.viz) VS.viz.travelRunning(false);
+      setDot('warn', 'REJECTED');
+      consoleChip.textContent = 'error';
       setBusy(false);
       hasRun = false; busy = false; unlockBtn();
       return;
@@ -2206,6 +2235,36 @@ document.getElementById('devToggle').addEventListener('click', () => {
       + (d.provisional ? ' · provisional' : '');
     consoleChip.textContent = 'daily';
     setDot('ok', 'DAILY COLLECTION');
+  };
+
+  /* ---- boot cinematic on page load -------------------------
+     Land on DORMANT, show the last-collection status, play the
+     BIOS reveal, then drop into LIVE with today's collected numbers
+     already on screen. ?noboot=1 skips straight to LIVE. */
+  VS.boot = async (d) => {
+    if (hasRun || app.classList.contains('is-live')) { if (d) VS.showLatest(d); return; }
+    const noboot = new URLSearchParams(location.search).has('noboot') || reduce;
+    const dc = document.getElementById('console');
+    const dim = dc && dc.querySelector('.dim');
+    if (dim && d && d.index_value != null) {
+      let when = 'today';
+      try {
+        when = new Date(d.computed_at).toLocaleTimeString('en-GB',
+          { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) + ' IST';
+      } catch (e) {}
+      dim.textContent = `last collection ${when} · national index ${d.index_value.toFixed(2)} · base 2022 = 100`;
+    }
+    if (!noboot) await new Promise((r) => setTimeout(r, 1600));
+
+    app.classList.add('is-live');
+    if (!noboot) {
+      revealPanels();
+      setDot('running', 'BOOT');
+      VS.clearConsole(); VS.resetClock(); VS.showCursor();
+      await VS.runBios();
+      await VS.wait(120);
+    }
+    if (d) VS.showLatest(d);
   };
 })();
 </script>
@@ -2449,20 +2508,17 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     const u = (t - 0.5) / 0.5; return `rgb(${L(210,248,u)},${L(153,81,u)},${L(34,73,u)})`;
   }
 
+  /* Only the selected corridor is drawn; every other arc is a barely-there
+     ghost so the network is present but not noisy. Hovering a ghost lifts it
+     (initArcHover) and shows its daily sub-index if one was collected. */
   function paintArcs() {
     arcs.forEach((a) => {
-      if (a.classList.contains('active')) { a.style.stroke = ''; a.style.opacity = ''; return; }
-      const key = a.dataset.corridor;
-      if (audited.has(key)) {
-        a.style.stroke = colorForIndex(auditedVal[key] || 110);
-        a.style.opacity = '0.7';
-        a.style.strokeDasharray = '';
-      } else {
-        // not part of this audit — dashed red, "out of scope for this run"
-        a.style.stroke = 'var(--red)';
-        a.style.opacity = '0.4';
-        a.style.strokeDasharray = '3 4';
+      if (a.classList.contains('active') || a.classList.contains('hovered')) {
+        a.style.stroke = ''; a.style.opacity = ''; a.style.strokeDasharray = ''; return;
       }
+      a.style.stroke = 'var(--text-dim)';
+      a.style.strokeDasharray = '';
+      a.style.opacity = '0.05';
     });
   }
 
@@ -2475,12 +2531,16 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     const enter = (hit) => {
       const corr = hit.dataset.corridor;
       const visible = arcs.find((a) => a.dataset.corridor === corr);
-      if (visible) visible.classList.add('hovered');
-      if (audited.has(corr)) {
+      if (visible && !visible.classList.contains('active')) {
+        visible.classList.add('hovered');
+        visible.style.stroke = 'var(--text)';
+        visible.style.opacity = '0.55';
+      }
+      if (audited.has(corr) && isFinite(auditedVal[corr])) {
         const v = auditedVal[corr];
-        tip.innerHTML = `<b>${corr.replace('-', '–')}</b> · ${v.toFixed(1)} <span style="color:var(--text-dim)">· ${tierOf(v)}</span>`;
+        tip.innerHTML = `<b>${corr.replace('-', '–')}</b> · ${v.toFixed(1)} <span style="color:var(--text-dim)">· ${tierOf(v)} · today’s collection</span>`;
       } else {
-        tip.innerHTML = `<b>${corr.replace('-', '–')}</b> <span style="color:var(--text-dim)">· not audited this session</span>`;
+        tip.innerHTML = `<b>${corr.replace('-', '–')}</b> <span style="color:var(--text-dim)">· no fares collected today</span>`;
       }
     };
     const move = (e, hit) => {
@@ -2493,6 +2553,7 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       const corr = hit.dataset.corridor;
       const visible = arcs.find((a) => a.dataset.corridor === corr);
       if (visible) visible.classList.remove('hovered');
+      paintArcs();
       tip.classList.remove('show');
     };
     document.querySelectorAll('.map-body .arc-hit').forEach((hit) => {
@@ -2766,12 +2827,38 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     }
   }
 
+  /* Build the top-ticker fare tape from a live scrape's own fares (this
+     corridor only). rows: [{airline, flight, price, source}] kept + excluded;
+     fences: {lower, upper, Q1, Q3}. */
+  function setRunTape(corridor, keptRows, exclRows, fences) {
+    const key = canonCorr(corridor);
+    audited.add(key);
+    const tag = (p) => {
+      if (!fences) return 'green';
+      if (p < fences.lower || p > fences.upper) return 'red';
+      if (p < fences.Q1 || p > fences.Q3) return 'amber';
+      return 'green';
+    };
+    const mk = (row, excluded) => ({
+      al: (row.airline || '').toString().trim() || '—',
+      fno: (row.flight || '').toString().trim(),
+      src: (row.source || '').toString().trim(),
+      price: row.price,
+      excl: excluded,
+      tier: excluded ? 'red' : tag(row.price),
+    });
+    fareTape = (keptRows || []).map((r) => mk(r, false))
+      .concat((exclRows || []).map((r) => mk(r, true)))
+      .sort((a, b) => a.price - b.price);
+    paintArcs();
+  }
+
   /* ---- expose + initial state -------------------------------
      Nothing is drawn until the first Execute — the IQR panel and the
      map start empty so no number on screen is uncomputed. */
   VS.viz = {
     iqrFilter, drawHistogram, drawAnomTable, setCorridor, paintArcs,
-    travelRunning, pushHistory, drawHistoryChart, commitAudit,
+    travelRunning, pushHistory, drawHistoryChart, commitAudit, setRunTape,
     activeFares, isImported, setImportedFares,
     importedRows: () => importedRows,
     fareTape: () => fareTape,
@@ -2832,14 +2919,14 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
   }
   setInterval(() => { if (clockTile) clockTile.textContent = nowIST(); }, 1000);
 
-  /* ---- DORMANT heartbeat ------------------------------- */
+  /* ---- DORMANT heartbeat — just a clock tick while the boot plays --- */
   const dormConsole = document.querySelector('.dormant-console');
   function heartbeat() {
     if (app.classList.contains('is-live') || !dormConsole) return;
     const cursor = dormConsole.querySelector('.cline:last-child');
     const line = document.createElement('div');
     line.className = 'cline hb';
-    line.innerHTML = `<span class="prompt">&gt; </span><span class="dim">heartbeat · stages 5/5 · integrity 99.4% · ${nowIST()}</span>`;
+    line.innerHTML = `<span class="prompt">&gt; </span><span class="dim">${nowIST()} IST · standing by</span>`;
     dormConsole.insertBefore(line, cursor);
     const hbs = dormConsole.querySelectorAll('.cline.hb');
     if (hbs.length > 3) hbs[0].remove();
@@ -2865,8 +2952,8 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
         const items = ri.slice().sort((a, b) => b.rel - a.rel).map((r) =>
           `<span class="ti"><b>${r.route.replace('-', '–')}</b> ` +
           `<span class="${cls(r.rel)}">${r.rel.toFixed(1)} ${arr(r.rel)}</span></span>`);
-        const one = `<span class="ti head">APIx · per-route · base 2022 = 100</span>` +
-                    items.join('') + `<span class="ti dim">daily collection</span>`;
+        const one = `<span class="ti head">NATIONAL BOARD · per-route index · base 2022 = 100</span>` +
+                    items.join('') + `<span class="ti dim">from today’s 06:00 collection · press Execute to scrape one route live</span>`;
         track.innerHTML = one + one;
         track.style.animationDuration = Math.max(60, ri.length * 2) + 's';
         return;
@@ -2882,14 +2969,16 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     const cls = { green: 'down', amber: 'mid', red: 'excl' };
     const nRed = tape.filter((f) => f.tier === 'red').length;
     const nAmber = tape.filter((f) => f.tier === 'amber').length;
-    const feedLabel = (window.VS.viz && window.VS.viz.isImported && window.VS.viz.isImported()) ? 'IMPORTED FARES' : 'FARE FEED';
+    const feedLabel = (window.VS.viz && window.VS.viz.isImported && window.VS.viz.isImported())
+      ? 'IMPORTED FARES' : 'LIVE SCRAPE · this corridor';
     const head = `<span class="ti head">${feedLabel} · <b>${corr}</b> · ${win} · n=${tape.length} · ` +
                  `<span class="down">${tape.length - nRed - nAmber} core</span> · ` +
                  `<span class="mid">${nAmber} tail</span> · <span class="excl">${nRed} excluded</span></span>`;
     const label = (f) => {
       const al = (f.al || '').trim(), fn = (f.fno || '').trim();
-      if (fn && al && fn.toUpperCase().startsWith(al.toUpperCase())) return fn;
-      return [al, fn].filter((x) => x && x !== '—').join('-') || '—';
+      let base = (fn && al && fn.toUpperCase().startsWith(al.toUpperCase())) ? fn
+        : [al, fn].filter((x) => x && x !== '—').join('-') || '—';
+      return f.src ? `${base} <span class="ti dim">${f.src}</span>` : base;
     };
     const items = tape.map((f) =>
       `<span class="ti"><b>${label(f)}</b> <span class="${cls[f.tier] || 'down'}">${inr(f.price)}${f.excl ? ' ✕' : ''}</span></span>`);
@@ -4049,17 +4138,18 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     }
   }
 
-  /* ---- the "it's already there" layer: paint today's APIx on load ---- */
+  /* ---- boot: DORMANT → cinematic → LIVE with today's collected APIx ---- */
   async function loadLatest() {
-    if (!(window.VS && VS.showLatest)) return;
+    if (!(window.VS && (VS.boot || VS.showLatest))) return;
+    let d = null;
     try {
       const r = await fetch(API + '/api/apix/latest?scope=overall', { cache: 'no-store' });
-      if (!r.ok) return;
-      const d = await r.json();
-      VS.showLatest(d);
-      if (VS.viz && VS.viz.seedFromLatest) VS.viz.seedFromLatest(d.per_route || []);
-      if (VS.viz && VS.viz.routeIndex && window.__renderTicker) window.__renderTicker();
-    } catch (e) { /* stays DORMANT until Execute */ }
+      if (r.ok) d = await r.json();
+    } catch (e) { /* no data — stay DORMANT until Execute */ }
+    if (VS.viz && VS.viz.seedFromLatest && d) VS.viz.seedFromLatest(d.per_route || []);
+    if (VS.boot) await VS.boot(d);
+    else if (d) VS.showLatest(d);
+    if (VS.viz && VS.viz.routeIndex && window.__renderTicker) window.__renderTicker();
   }
 
   const boot = () => { loadCorridors(); loadHistory(); loadLatest(); };

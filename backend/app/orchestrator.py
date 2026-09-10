@@ -43,6 +43,14 @@ def _sample(values: list[float], cap: int = 600) -> list[float]:
     return [vals[int(i * step)] for i in range(cap)]
 
 
+def _sample_rows(rows: list, cap: int = 120) -> list:
+    """Evenly sample up to `cap` FareRecords for the SSE ticker payload."""
+    if len(rows) <= cap:
+        return list(rows)
+    step = len(rows) / cap
+    return [rows[int(i * step)] for i in range(cap)]
+
+
 async def run_audit(params) -> AsyncIterator[str]:
     run_id = str(uuid.uuid4())
     started = datetime.now(timezone.utc)
@@ -97,6 +105,11 @@ async def run_audit(params) -> AsyncIterator[str]:
             {"airline": r.airline, "flight": r.flight_number, "price": r.price,
              "reason": r.exclusion_reason, "source": r.source}
             for r in iqr_res.anomalies[:40]
+        ],
+        # a sample of the kept fares for the dashboard ticker (this corridor only)
+        clean_rows=[
+            {"airline": r.airline, "flight": r.flight_number, "price": r.price, "source": r.source}
+            for r in _sample_rows(iqr_res.clean, 120)
         ],
     )
     await asyncio.sleep(_PAUSE)

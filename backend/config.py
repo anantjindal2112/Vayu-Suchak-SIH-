@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     # --- pipeline defaults ---
     k_factor_default: float = Field(default=1.5, gt=0, le=10)
     festival_window_days: int = Field(default=7, ge=0, le=30)
-    date_range_max_days: int = Field(default=90, ge=1, le=365)
+    date_range_max_days: int = Field(default=100, ge=1, le=365)  # a full quarter preset = 92d
     base_period: str = "2022"
 
     # --- real-time index (pipeline/index_engine.py) ---
