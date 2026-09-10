@@ -22,7 +22,7 @@ from typing import Any, Iterable
 from config import settings
 from pipeline.contract import FareRecord
 
-_SCHEMA = (Path(__file__).resolve().parent.parent / "db" / "schema.sql").read_text()
+from pipeline.schema import RAW as _SCHEMA, statements as _ddl_statements
 
 _QUOTE_COLS = [
     "quote_id", "collection_run_id", "collected_at", "collected_date",
@@ -154,7 +154,7 @@ def store_quotes(
             from sqlalchemy import text
             from sqlalchemy.exc import DBAPIError, OperationalError
             with engine.begin() as conn:
-                for stmt in filter(str.strip, _SCHEMA.split(";")):
+                for stmt in _ddl_statements():
                     conn.execute(text(stmt))
                 conn.execute(text(_upsert_sql("fare_quotes", _QUOTE_COLS, "quote_id", pg=True)), rows)
             return len(rows)
@@ -182,7 +182,7 @@ def store_index_points(points: Iterable[dict[str, Any]]) -> int:
             from sqlalchemy import text
             from sqlalchemy.exc import DBAPIError, OperationalError
             with engine.begin() as conn:
-                for stmt in filter(str.strip, _SCHEMA.split(";")):
+                for stmt in _ddl_statements():
                     conn.execute(text(stmt))
                 conn.execute(text(_upsert_sql(
                     "index_values", _INDEX_COLS, "period_type, period, scope", pg=True)), rows)

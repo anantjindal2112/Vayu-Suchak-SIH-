@@ -22,7 +22,7 @@ from typing import Any
 
 from config import settings
 
-_SCHEMA = (Path(__file__).resolve().parent.parent / "db" / "schema.sql").read_text()
+from pipeline.schema import RAW as _SCHEMA, statements as _ddl_statements
 
 # columns in insertion order — must match db/schema.sql
 _COLUMNS = [
@@ -71,7 +71,7 @@ def _try_postgres(run_data: dict[str, Any]) -> bool:
             pool_pre_ping=True,
         )
         with engine.begin() as conn:
-            for stmt in filter(str.strip, _SCHEMA.split(";")):
+            for stmt in _ddl_statements():
                 conn.execute(text(stmt))
             placeholders = ", ".join(f":{c}" for c in _COLUMNS)
             conn.execute(

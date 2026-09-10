@@ -1,7 +1,7 @@
--- VAYU-SUCHAK 2.0 — audit_runs
--- One DDL file, applied verbatim to both Postgres and the SQLite fallback.
--- (SQLite ignores the type widths; Postgres honours them. TEXT timestamps keep
---  the two stores byte-identical so rows can be reconciled later.)
+-- VAYU-SUCHAK 2.0 — one DDL file, applied to both Postgres and the SQLite
+-- fallback. TEXT timestamps keep the two stores byte-identical for reconciling.
+-- Statements are split on the semicolon by the Python loaders, so keep every
+-- statement terminated with one and do not put a bare semicolon in a comment.
 
 CREATE TABLE IF NOT EXISTS audit_runs (
     run_id                      TEXT PRIMARY KEY,
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS audit_runs (
     sources_degraded            INTEGER,
     annotation                  TEXT,      -- explainability one-liner
     db_target                   TEXT,      -- postgres | sqlite_fallback
-    created_at                  TEXT DEFAULT (datetime('now'))
+    created_at                  TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS ix_audit_runs_corridor_created
@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS fare_quotes (
     is_festival_season    INTEGER DEFAULT 0,
     festival_matched      TEXT,
     ingestion_source      TEXT,
-    created_at            TEXT DEFAULT (datetime('now'))
+    created_at            TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS ix_fq_route_apw_dep
@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS collection_runs (
     sources_summary  TEXT,             -- json: {source: {status, fares, latency_ms}}
     status           TEXT,             -- ok | partial | failed
     notes            TEXT,
-    created_at       TEXT DEFAULT (datetime('now'))
+    created_at       TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS ix_collection_runs_started
