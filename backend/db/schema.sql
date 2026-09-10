@@ -98,3 +98,26 @@ CREATE TABLE IF NOT EXISTS collection_runs (
 
 CREATE INDEX IF NOT EXISTS ix_collection_runs_started
     ON collection_runs (started_at DESC);
+
+
+-- ---------------------------------------------------------------------------
+--  index_values — the APIx time-series computed from fare_quotes.
+--  One row per (frequency, period, scope). Recomputed idempotently.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS index_values (
+    period_type          TEXT NOT NULL,   -- daily | weekly | monthly
+    period               TEXT NOT NULL,   -- 2026-10-05 | 2026-W41 | 2026-10
+    scope                TEXT NOT NULL,   -- overall | route:DEL-BOM | carrier:6E | window:T+7
+    index_value          REAL,
+    index_ex_festival    REAL,
+    festival_component   REAL,
+    n_quotes             INTEGER,
+    routes_matched       INTEGER,
+    base_month           TEXT,
+    provisional          INTEGER DEFAULT 1,
+    computed_at          TEXT,
+    PRIMARY KEY (period_type, period, scope)
+);
+
+CREATE INDEX IF NOT EXISTS ix_index_values_scope_period
+    ON index_values (scope, period_type, period);

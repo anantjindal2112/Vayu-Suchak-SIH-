@@ -31,6 +31,15 @@ class Settings(BaseSettings):
     date_range_max_days: int = Field(default=90, ge=1, le=365)
     base_period: str = "2022"
 
+    # --- real-time index (pipeline/index_engine.py) ---
+    # base month for the APIx (= 100). Blank -> the first calendar month that has
+    # collected fares. P0 per (route, window) = mean fare collected that month.
+    index_base_month: str = ""
+    # collection days the base month needs before P0 is frozen; until then the
+    # index runs on a provisional P0 (mean of everything collected so far).
+    index_base_min_days: int = Field(default=20, ge=1)
+    index_aggregator: str = Field(default="median", pattern=r"^(median|mean)$")
+
     # --- daily collection (scripts/collect.py + the launchd job) ---
     # advance-purchase windows (days before departure) the collector scrapes
     apw_windows: str = "1,7,15,30,45"

@@ -82,6 +82,51 @@ def report(run_id: str) -> dict:
     return row
 
 
+@app.get("/api/apix")
+def apix(scope: str = "overall", freq: str = "daily", limit: int = 400) -> list[dict]:
+    """The Airfare Price Index time-series for the NSO / RBI to consume.
+    scope: overall | route:DEL-BOM | carrier:6E | window:T+7   ·   freq: daily|weekly|monthly"""
+    from pipeline.quotes import fetch_index_series
+    rows = fetch_index_series(scope=scope, period_type=freq, limit=min(limit, 2000))
+    if rows:
+        return rows
+    # not computed yet — fall back to an on-the-fly calculation
+    from pipeline.index_engine import series
+    return [p.to_row() for p in series(freq, scope) if p.n_quotes]
+
+
+@app.get("/api/apix/latest")
+def apix_latest(scope: str = "overall") -> dict:
+    from pipeline.index_engine import latest
+    p = latest(scope)
+    if p is None:
+        raise HTTPException(404, "no fare data collected yet")
+    return {**p.to_row(), "per_route": p.per_route}
+
+
+@app.get("/api/elasticity/{route}")
+def elasticity(route: str) -> dict:
+    """Average fare by advance-purchase window — the lead-time elasticity curve."""
+    from pipeline.index_engine import elasticity as _el
+    return {"route": route.upper(), "curve": _el(route.upper())}
+
+
+@app.get("/api/cpi")
+def cpi_series() -> dict:
+    from pipeline import cpi
+    return {
+        "air_fare": cpi.air_fare_series(),
+        "transport": cpi.transport_series(),
+        "note": "MoSPI CPI, base 2012=100. air_fare = item 'Air Fare (normal): Economy Class (adult)'.",
+    }
+
+
+@app.get("/api/backtest")
+def backtest() -> dict:
+    from pipeline.backtest import report
+    return report()
+
+
 @app.post("/api/import-csv")
 async def import_csv(file: UploadFile = File(...), k_factor: float | None = None) -> dict:
     """

@@ -37,6 +37,11 @@ _RUN_COLS = [
     "apw_windows", "quotes_written", "quotes_seen", "sources_summary",
     "status", "notes",
 ]
+_INDEX_COLS = [
+    "period_type", "period", "scope", "index_value", "index_ex_festival",
+    "festival_component", "n_quotes", "routes_matched", "base_month",
+    "provisional", "computed_at",
+]
 
 _SOURCE_TYPE = {
     "airindia": "airline", "akasa": "airline", "indigo": "airline",
@@ -162,6 +167,62 @@ def store_quotes(
         conn.executemany(sql, [[r[c] for c in _QUOTE_COLS] for r in rows])
         conn.commit()
         return len(rows)
+    finally:
+        conn.close()
+
+
+def store_index_points(points: Iterable[dict[str, Any]]) -> int:
+    """Upsert APIx time-series rows into index_values (PG -> SQLite)."""
+    rows = [{c: p.get(c) for c in _INDEX_COLS} for p in points]
+    if not rows:
+        return 0
+    engine = _pg_engine()
+    if engine is not None:
+        try:
+            from sqlalchemy import text
+            from sqlalchemy.exc import DBAPIError, OperationalError
+            with engine.begin() as conn:
+                for stmt in filter(str.strip, _SCHEMA.split(";")):
+                    conn.execute(text(stmt))
+                conn.execute(text(_upsert_sql(
+                    "index_values", _INDEX_COLS, "period_type, period, scope", pg=True)), rows)
+            return len(rows)
+        except (OperationalError, DBAPIError, OSError, TimeoutError):
+            pass
+    conn = _sqlite()
+    try:
+        conn.executemany(
+            _upsert_sql("index_values", _INDEX_COLS, "period_type, period, scope", pg=False),
+            [[r[c] for c in _INDEX_COLS] for r in rows])
+        conn.commit()
+        return len(rows)
+    finally:
+        conn.close()
+
+
+def fetch_index_series(
+    scope: str = "overall", period_type: str = "daily", limit: int = 400
+) -> list[dict[str, Any]]:
+    sql = ("SELECT * FROM index_values WHERE scope = :s AND period_type = :pt "
+           "ORDER BY period ASC LIMIT :lim")
+    params = {"s": scope, "pt": period_type, "lim": limit}
+    engine = _pg_engine()
+    if engine is not None:
+        try:
+            from sqlalchemy import text
+            with engine.connect() as conn:
+                return [dict(r) for r in conn.execute(text(sql), params).mappings().all()]
+        except Exception:  # noqa: BLE001
+            pass
+    p = settings.sqlite_path
+    if not p.exists():
+        return []
+    conn = sqlite3.connect(p)
+    conn.row_factory = sqlite3.Row
+    try:
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+    except sqlite3.Error:
+        return []
     finally:
         conn.close()
 
