@@ -1056,7 +1056,6 @@
       <button class="hbtn" id="btnMethod">ƒ method</button>
       <button class="hbtn" id="btnPrint" hidden>⎙ report (PDF)</button>
       <button class="hbtn" id="btnCsv" hidden>⬆ export CSV</button>
-      <span class="runid">run a1b2c3d4</span>
       <span class="hstatus" aria-live="polite"><span class="dot ok"></span><span class="hstatus-txt"> COMPLETE</span></span>
     </header>
 
@@ -1250,11 +1249,6 @@
             <div class="badges" id="badges">
               <span class="badge" id="srcBadge"><span class="bdot scrape"></span> <span class="src-txt">playwright scrape</span></span>
               <span class="badge" id="dbBadge"><span class="bdot postgres"></span> <span class="db-txt">database</span></span>
-            </div>
-            <div class="repro-seal" id="reproSeal" hidden>
-              <span class="seal-run">RUN —</span>
-              <span class="seal-sha">SHA —</span>
-              <span class="seal-tag">REPRODUCIBLE</span>
             </div>
           </div>
         </section>
@@ -1700,7 +1694,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
   const deltaChip  = document.getElementById('deltaChip');
   const metaLine   = document.getElementById('metaLine');
   const badges     = document.getElementById('badges');
-  const seal       = document.getElementById('reproSeal');
+  const seal       = null;   /* reproducibility seal removed */
   const consoleChip = document.getElementById('consoleChip');
   const nodes      = document.querySelectorAll('.pnode');
   const historyLine = document.getElementById('historyLine');
@@ -1708,7 +1702,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
   const cmdTxt     = document.querySelector('.command-bar .status-txt');
   const hDot       = document.querySelector('.header .dot');
   const hStat      = document.querySelector('.header .hstatus');
-  const runidEl    = document.querySelector('.header .runid');
+  const runidEl    = null;   /* per-run id removed */
 
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const hex = (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join('');
@@ -1822,7 +1816,6 @@ document.getElementById('devToggle').addEventListener('click', () => {
     deltaChip.hidden = true;
     metaLine.textContent = 'base 2022 = 100 · auditing…';
     badges.classList.remove('in');
-    seal.hidden = true; seal.classList.remove('in');
     readoutPanel.classList.remove('complete');
     consoleChip.textContent = 'running';
   }
@@ -1953,7 +1946,6 @@ document.getElementById('devToggle').addEventListener('click', () => {
     await VS.wait(90);
 
     const runId = hex(8);
-    runidEl.textContent = 'run ' + runId;
     await VS.appendLine('SYSTEM', `audit.init · corridor=${s.corridor} · run=${runId}`);
     VS.showCursor(); await VS.wait(140);
 
@@ -2015,9 +2007,6 @@ document.getElementById('devToggle').addEventListener('click', () => {
     await VS.wait(180);
 
     await VS.appendLine('SYSTEM', `audit.complete · Index = ${sim.index}`);
-    seal.querySelector('.seal-run').textContent = 'RUN ' + runId;
-    seal.querySelector('.seal-sha').textContent = 'SHA ' + hex(4);
-    seal.hidden = false; seal.classList.add('in');
     VS.removeCursor();
 
     if (VS.viz) VS.viz.travelRunning(false);
@@ -2183,14 +2172,9 @@ document.getElementById('devToggle').addEventListener('click', () => {
     }
 
     const d = (done && done !== '__partial__') ? done : {};
-    const runId = d.run_id || hex(8);
-    runidEl.textContent = 'run ' + String(runId).slice(0, 8);
 
     if (d.index != null) {
       drawHistory(d.index, d.index_ex_festival);
-      seal.querySelector('.seal-run').textContent = 'RUN ' + String(runId).slice(0, 8);
-      seal.querySelector('.seal-sha').textContent = 'SHA ' + hex(4);
-      seal.hidden = false; seal.classList.add('in');
       if (d.annotation) await VS.appendLine('EXPLAIN', d.annotation);
     }
     VS.removeCursor();
