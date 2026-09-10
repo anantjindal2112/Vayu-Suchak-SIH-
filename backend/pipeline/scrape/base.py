@@ -20,6 +20,7 @@ from __future__ import annotations
 import abc
 import asyncio
 import contextlib
+import json
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -157,18 +158,22 @@ class SourceAdapter(abc.ABC):
             ctx = await browser.new_context(user_agent=ratelimit.pick_user_agent(attempt))
             page = await ctx.new_page()
             captured: list[Any] = []  # asyncio tasks resolving to parsed JSON (or None)
+            fare_seen = asyncio.Event()
 
             async def _grab(resp: Any) -> Any:
+                # read the raw body straight away and decode it ourselves —
+                # resp.json() is lazy and Playwright evicts large/late bodies
+                # (Cleartrip's is ~2 MB) before a deferred read gets to them.
                 try:
-                    return await resp.json()
+                    return json.loads(await resp.body())
                 except Exception:  # noqa: BLE001
                     return None
 
             def _on_response(resp: Any) -> None:
                 ct = resp.headers.get("content-type", "")
                 if self.is_fare_xhr(resp.url, ct):
-                    # parse NOW — Playwright discards bodies if we wait too long
                     captured.append(asyncio.ensure_future(_grab(resp)))
+                    fare_seen.set()
 
             page.on("response", _on_response)
             try:
@@ -183,20 +188,24 @@ class SourceAdapter(abc.ABC):
                         raise Blocked(f"{self.name}: block/challenge page")
 
                 # give the fare XHR a chance to fire before we look
-                with contextlib.suppress(Exception):
-                    await page.wait_for_response(
-                        lambda r: self.is_fare_xhr(r.url, r.headers.get("content-type", "")),
-                        timeout=min(settings.scrape_page_timeout_ms, 20000),
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(
+                        fare_seen.wait(),
+                        timeout=min(settings.scrape_page_timeout_ms, 20000) / 1000,
                     )
                 with contextlib.suppress(Exception):
                     await page.wait_for_selector(
                         self.results_ready_selector, timeout=settings.scrape_page_timeout_ms
                     )
 
-                # FAST path — the site's own fare JSON
+                # FAST path — the site's own fare JSON. Await every capture task
+                # (bodies are read in _grab); newest first so a re-fired XHR wins.
+                if captured:
+                    with contextlib.suppress(Exception):
+                        await asyncio.wait(captured, timeout=15)
                 for task in reversed(captured):
                     with contextlib.suppress(Exception):
-                        payload = await task
+                        payload = task.result() if task.done() else await task
                         if payload is None:
                             continue
                         rows = self.parse_xhr(payload, corridor, day)

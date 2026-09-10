@@ -64,6 +64,24 @@ def test_cleartrip_parse_xhr():
     assert r0["stops"] == 0
 
 
+def test_cleartrip_parse_real_capture():
+    """Trimmed slice of a real /flight/search/v2 body (DEL->BOM, depart 02/10/2026,
+    Economy, 1 adult). Ground truth that day: nonstop economy fares 6368-13307."""
+    payload = json.loads((FIXTURES / "cleartrip_search_v2.json").read_text())
+    rows = CleartripAdapter().parse_xhr(payload, "DEL-BOM", date(2026, 10, 2))
+
+    assert len(rows) == 216
+    assert {r["source"] for r in rows} == {"cleartrip"}
+    # every carrier flying the pair that day shows up
+    assert {"AI", "6E", "IX", "QP", "SG"} <= {r["airline"] for r in rows}
+
+    nonstop = sorted(r["price"] for r in rows if r["stops"] == 0)
+    assert nonstop[0] == 6368.0
+    assert nonstop[-1] == 13307.0
+    # connecting itineraries are kept too (consistent with the other adapters)
+    assert any(r["stops"] and r["stops"] > 0 for r in rows)
+
+
 def test_cleartrip_ignores_unpriced_cards():
     payload = {"cards": {"J1": [CLEARTRIP_PAYLOAD["cards"]["J1"][0]]}, "subTravelOptions": {}}
     assert CleartripAdapter().parse_xhr(payload, "DEL-BOM", DAY) == []

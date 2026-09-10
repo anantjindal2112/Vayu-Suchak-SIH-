@@ -1,14 +1,23 @@
 """
 Cleartrip adapter — COMPLETE.
 
-Recon (2026-09, DEL->BOM): Cleartrip's SPA loads its fare list from its own JSON
-endpoint, no auth header:
+Recon (2026-09, DEL->BOM; re-verified 2026-09-10 against a fresh HAR, depart
+02/10/2026): Cleartrip's SPA loads its fare list from its own JSON endpoint —
+plain GET, 200, no Authorization, no Cookie:
 
     GET https://www.cleartrip.com/flight/search/v2
         ?from=DEL&source_header=DEL&to=BOM&destination_header=BOM
-        &depart_date=25%2F09%2F2026&class=Economy&adults=1&childs=0&infants=0
+        &depart_date=02%2F10%2F2026&class=Economy&adults=1&childs=0&infants=0
         &responseType=jsonV3&source=DESKTOP&utm_currency=INR&intl=n
         &multiFare=true&filterVersion=v2&isWP=true
+        (SPA also tacks on mobileApp=true&isFFSC=true&cfw=false&return_date=
+         &carrier= — we don't build this URL, we intercept the response, so
+         the exact param set doesn't matter)
+
+Returns every itinerary card incl. 1-stop connections (stops = segments - 1),
+same as the airindia / akasa / yatra / googleflights adapters — no nonstop
+filter. Downstream (index_engine) takes an IQR-trimmed median, so connecting
+outliers wash out there, not here.
 
 Response shape:
     cards.J1[]            one per itinerary card
