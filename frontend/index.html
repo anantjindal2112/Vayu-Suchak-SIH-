@@ -1950,6 +1950,14 @@ document.getElementById('devToggle').addEventListener('click', () => {
 
         if (d.stage === 'INGEST') {
           if (VS.f9 && VS.f9.applySources) VS.f9.applySources(d.sources, d.ingestion_source);
+          // reflect an auto-mode fallback on the source badge, not just explicit cache mode
+          if (srcBadge) {
+            const st = d.ingestion_source;
+            const lbl = st === 'cache' ? 'cache snapshot' : st === 'travelpayouts' ? 'travelpayouts API'
+              : (d.tiers && d.tiers.length > 1) ? 'live + fallback' : 'live scrape';
+            const t = srcBadge.querySelector('.src-txt'); if (t) t.textContent = lbl;
+            const bd = srcBadge.querySelector('.bdot'); if (bd) bd.className = 'bdot ' + (st === 'live_scrape' ? 'scrape' : 'cache');
+          }
           ingestedN = d.fares || 0;
           ingestSecs = Math.max(0.1, (performance.now() - runT0) / 1000);
           const srcs = d.sources && typeof d.sources === 'object' ? Object.entries(d.sources) : [];
