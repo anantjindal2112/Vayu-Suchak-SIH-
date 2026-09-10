@@ -30,6 +30,9 @@ backend/data/dgca/*
 !backend/data/kaggle/.gitkeep
 !backend/data/kaggle/README.md
 !backend/data/dgca/SOURCE.md
+# DGCA passenger traffic (3.9 MB) is the route-basket + weights source — commit
+# it so the repo is self-contained for reviewers.
+!backend/data/dgca/domestic_city_pair.csv
 !backend/models/.gitkeep
 
 # --- unrelated personal file living in this folder ---
