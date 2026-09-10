@@ -98,7 +98,7 @@ class Settings(BaseSettings):
     data_dir: str = "data"
     cache_dir: str = "data/cache"
     base_reference_path: str = "data/base_year_reference.json"
-    cpi_series_path: str = "data/cpi_transport_series.json"
+    # MoSPI CPI series live in data/mospi/*.csv, loaded directly by pipeline/cpi.py
 
     # --- server ---
     host: str = "127.0.0.1"

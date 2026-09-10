@@ -254,3 +254,60 @@ def elasticity(route: str, k_factor: float | None = None) -> list[dict]:
         by_w[w] = clean or by_w[w]
     return [{"window": w, "avg_fare": round(_agg(by_w[w]), 0), "n": len(by_w[w])}
             for w in order if w in by_w]
+
+
+def fare_decomposition(route: str | None = None) -> dict:
+    """What a fare is made of — base / tax / UDF / convenience / other — as an
+    average rupee split per carrier. Only rows that actually carry a breakdown
+    (base_fare IS NOT NULL) count; Air India, Akasa and Yatra populate it,
+    Cleartrip and Google Flights don't. -> {carriers:[...], coverage:{...}}."""
+    c = _conn()
+    if c is None:
+        return {"carriers": [], "coverage": {}}
+    clauses = ["fare_class = 'economy'", "is_sold_out = 0", "total_fare IS NOT NULL",
+               "base_fare IS NOT NULL"]
+    params: dict = {}
+    if route:
+        clauses.append("route = :route"); params["route"] = route.upper()
+    try:
+        rows = c.execute(
+            "SELECT carrier, source, total_fare, base_fare, taxes, udf, convenience_fee "
+            f"FROM fare_quotes WHERE {' AND '.join(clauses)}", params).fetchall()
+        priced = c.execute(
+            "SELECT COUNT(*) n FROM fare_quotes WHERE "
+            + " AND ".join(clauses[:3]) + (" AND route = :route" if route else ""),
+            params).fetchone()
+    finally:
+        c.close()
+
+    by_carrier: dict[str, list[sqlite3.Row]] = {}
+    for r in rows:
+        by_carrier.setdefault(r["carrier"], []).append(r)
+
+    out = []
+    for carrier, rs in sorted(by_carrier.items()):
+        n = len(rs)
+        base = _agg([x["base_fare"] for x in rs])
+        tax = _agg([x["taxes"] or 0.0 for x in rs])
+        udf = _agg([x["udf"] or 0.0 for x in rs])
+        conv = _agg([x["convenience_fee"] or 0.0 for x in rs])
+        total = _agg([x["total_fare"] for x in rs])
+        other = max(0.0, round(total - base - tax - udf - conv, 2))
+        out.append({
+            "carrier": carrier, "n": n,
+            "total": round(total, 2),
+            "base": round(base, 2), "taxes": round(tax, 2),
+            "udf": round(udf, 2), "convenience_fee": round(conv, 2),
+            "other": other,
+            "sources": sorted({x["source"] for x in rs}),
+        })
+    total_priced = (priced["n"] if priced else 0) or 0
+    return {
+        "route": route.upper() if route else "ALL",
+        "carriers": out,
+        "coverage": {
+            "quotes_with_breakdown": len(rows),
+            "quotes_priced": total_priced,
+            "pct": round(100 * len(rows) / total_priced, 1) if total_priced else 0.0,
+        },
+    }

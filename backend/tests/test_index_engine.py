@@ -91,6 +91,35 @@ def test_ex_festival_and_windows(index_db):
     assert "T+7" in windows and "T+30" in windows
 
 
+def test_fare_decomposition(index_db, monkeypatch):
+    _settings, q = index_db
+
+    def qd(route, price, base, tax, udf, carrier, source):
+        r = q(route, price, "2026-10-01", carrier=carrier)
+        r.source = source
+        r.base_fare, r.taxes, r.udf = base, tax, udf
+        return r
+
+    _store([
+        qd("DEL-BOM", 6000, 4800, 900, 300, "QP", "akasa"),
+        qd("DEL-BOM", 6200, 5000, 900, 300, "QP", "akasa"),
+        qd("DEL-BOM", 7000, 5800, 1200, 0, "AI", "airindia"),
+        # a Cleartrip row with no breakdown — counts toward priced, not toward split
+        q("DEL-BOM", 6500, "2026-10-01", carrier="6E"),
+    ])
+    from pipeline.index_engine import fare_decomposition
+    d = fare_decomposition("DEL-BOM")
+    carriers = {c["carrier"]: c for c in d["carriers"]}
+    assert set(carriers) == {"QP", "AI"}              # 6E had no base_fare
+    assert carriers["QP"]["udf"] == 300
+    assert carriers["QP"]["base"] == 4900
+    # base + tax + udf + conv + other == total
+    qp = carriers["QP"]
+    assert round(qp["base"] + qp["taxes"] + qp["udf"] + qp["convenience_fee"] + qp["other"], 0) == qp["total"]
+    assert d["coverage"]["quotes_with_breakdown"] == 3
+    assert d["coverage"]["quotes_priced"] == 4
+
+
 def test_iqr_k_widens_the_fence_and_drops_fewer(index_db):
     _settings, q = index_db
     _store([q("DEL-BOM", 6000, "2026-10-01"), q("DEL-BLR", 5000, "2026-10-01"),

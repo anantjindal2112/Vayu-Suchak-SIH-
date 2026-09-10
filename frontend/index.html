@@ -611,7 +611,8 @@
   .exfest{ display:flex; align-items:baseline; gap:9px; }
   .exfest .v{ font-family:var(--font-mono); font-size:22px; color:var(--text-dim); font-variant-numeric:tabular-nums; }
   .exfest .lbl{ font-family:var(--font-mono); font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--text-dim); }
-  .delta-chip{ font-family:var(--font-mono); font-size:11px; color:var(--amber); background:var(--amber-dim); border:1px solid rgba(210,153,34,.3); border-radius:20px; padding:1px 8px; }
+  .delta-chip{ font-family:var(--font-mono); font-size:11px; color:var(--amber); background:var(--amber-dim); border:1px solid rgba(210,153,34,.3); border-radius:20px; padding:1px 8px; cursor:help; }
+  .delta-chip.neg{ color:var(--text-dim); background:rgba(120,130,150,.12); border-color:rgba(120,130,150,.3); }
   .delta-chip:not([hidden]){ animation:chipPop .32s var(--ease); }
   @keyframes chipPop{ 0%{ transform:scale(.5); opacity:0; } 60%{ transform:scale(1.12); } 100%{ transform:scale(1); opacity:1; } }
   @media (prefers-reduced-motion: reduce){ .delta-chip:not([hidden]){ animation:none; } }
@@ -1240,8 +1241,8 @@
             </div>
             <div class="index-cap">Airfare Index</div>
             <div class="exfest">
-              <span class="v" id="exfestVal">—</span><span class="lbl">ex-festival</span>
-              <span class="delta-chip" id="deltaChip" hidden>▼ 0.00</span>
+              <span class="v" id="exfestVal">—</span><span class="lbl">index ex-festival</span>
+              <span class="delta-chip" id="deltaChip" hidden>▲ +0.00 festival</span>
             </div>
             <div class="meta-line" id="metaLine">base 2022 = 100 · awaiting audit</div>
 
@@ -1824,6 +1825,19 @@ document.getElementById('devToggle').addEventListener('click', () => {
 
   const metaFor = (idx) => `base 2022 = 100 · ${idx >= 100 ? '+' : ''}${(idx - 100).toFixed(2)}%`;
 
+  // festival_component = headline index − ex-festival index. It is the festival
+  // window's *contribution* to the headline, NOT a change in the ex-festival
+  // number, so it carries its own sign and direction.
+  function setFestivalChip(fc) {
+    fc = +fc || 0;
+    deltaChip.hidden = Math.abs(fc) < 1.0;
+    deltaChip.classList.toggle('neg', fc < 0);
+    deltaChip.textContent = `${fc >= 0 ? '▲ +' : '▼ −'}${Math.abs(fc).toFixed(2)} festival`;
+    deltaChip.title = fc >= 0
+      ? `festival-window fares lift the index by ${fc.toFixed(2)} pts`
+      : `festival-window fares sit ${Math.abs(fc).toFixed(2)} pts below the rest of the basket in this sample`;
+  }
+
   function resetForBoot() {
     for (let i = 0; i < 5; i++) setNode(i, 'idle', 'idle');
     digitsOf(100).forEach((d, i) => (flapCells[i].textContent = d));
@@ -1988,9 +2002,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
           readoutPanel.classList.add('complete');
           if (!reduce) { readoutPanel.classList.remove('scan'); void readoutPanel.offsetWidth; readoutPanel.classList.add('scan'); setTimeout(function () { readoutPanel.classList.remove('scan'); }, 800); }
           countUp(exfestVal, d.index_ex_festival != null ? d.index_ex_festival : d.index, 700, 2);
-          const fc = d.festival_component || 0;
-          deltaChip.hidden = Math.abs(fc) < 1.0;
-          deltaChip.textContent = '▼ ' + fc.toFixed(2);
+          setFestivalChip(d.festival_component);
           metaLine.textContent = metaFor(d.index);
           if (VS.viz && VS.viz.setSubIndex) VS.viz.setSubIndex(s.corridor, d.index);
           setNode(3, 'done', (+d.index).toFixed(2));
@@ -2171,8 +2183,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
     if (!reduce) { readoutPanel.classList.remove('scan'); void readoutPanel.offsetWidth; readoutPanel.classList.add('scan'); setTimeout(() => readoutPanel.classList.remove('scan'), 800); }
     countUp(exfestVal, d.index_ex_festival != null ? d.index_ex_festival : d.index, 700, 2);
     const fc = d.festival_component || 0;
-    deltaChip.hidden = Math.abs(fc) < 1.0;
-    deltaChip.textContent = '▼ ' + fc.toFixed(2);
+    setFestivalChip(fc);
     metaLine.textContent = metaFor(d.index) + ` · ${d.routes_matched || 1} route${(d.routes_matched || 1) === 1 ? '' : 's'} · imported`;
     if (VS.viz && VS.viz.setSubIndex) VS.viz.setSubIndex(s.corridor, d.index);
     setNode(3, 'done', (+d.index).toFixed(2));
@@ -2227,9 +2238,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
     }
     if (VS.fx && VS.fx.rise) VS.fx.rise();
     countUp(exfestVal, d.index_ex_festival != null ? d.index_ex_festival : d.index_value, 600, 2);
-    const fc = d.festival_component || 0;
-    deltaChip.hidden = Math.abs(fc) < 1.0;
-    deltaChip.textContent = '▼ ' + fc.toFixed(2);
+    setFestivalChip(d.festival_component);
     metaLine.textContent = metaFor(d.index_value)
       + ` · ${d.routes_matched}/${(d.per_route || []).length || d.routes_matched} routes`
       + (d.provisional ? ' · provisional' : '');

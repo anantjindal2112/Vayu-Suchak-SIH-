@@ -45,3 +45,8 @@ htmlcov/
 
 # --- editor / assistant tooling ---
 .claude/
+
+# --- raw CPI download copies (real data already committed under backend/data/mospi/) ---
+/cpi_2122.csv
+/cpi_2123.csv
+/cpi_2122.numbers

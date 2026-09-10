@@ -133,6 +133,15 @@ def elasticity(route: str, k: float | None = None) -> dict:
     return {"route": route.upper(), "curve": _el(route.upper(), k_factor=k)}
 
 
+@app.get("/api/fare-decomposition")
+def fare_decomposition(route: str | None = None) -> dict:
+    """Average rupee split of a fare — base / taxes / UDF / convenience / other —
+    per carrier. Only quotes that carry a real breakdown count (Air India, Akasa,
+    Yatra populate it; Cleartrip and Google Flights don't) — see `coverage`."""
+    from pipeline.index_engine import fare_decomposition as _fd
+    return _fd(route)
+
+
 @app.get("/api/cpi")
 def cpi_series() -> dict:
     from pipeline import cpi
