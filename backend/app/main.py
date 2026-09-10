@@ -83,32 +83,35 @@ def report(run_id: str) -> dict:
 
 
 @app.get("/api/apix")
-def apix(scope: str = "overall", freq: str = "daily", limit: int = 400) -> list[dict]:
+def apix(scope: str = "overall", freq: str = "daily", k: float | None = None,
+         limit: int = 400) -> list[dict]:
     """The Airfare Price Index time-series for the NSO / RBI to consume.
-    scope: overall | route:DEL-BOM | carrier:6E | window:T+7   ·   freq: daily|weekly|monthly"""
-    from pipeline.quotes import fetch_index_series
-    rows = fetch_index_series(scope=scope, period_type=freq, limit=min(limit, 2000))
-    if rows:
-        return rows
-    # not computed yet — fall back to an on-the-fly calculation
+    scope: overall | route:DEL-BOM | carrier:6E | window:T+7   ·   freq: daily|weekly|monthly
+    k: Tukey-fence multiplier for the IQR purifier (default from config); pass it
+    to recompute live off the stored quotes (the dashboard k-slider)."""
     from pipeline.index_engine import series
-    return [p.to_row() for p in series(freq, scope) if p.n_quotes]
+    if k is None:
+        from pipeline.quotes import fetch_index_series
+        rows = fetch_index_series(scope=scope, period_type=freq, limit=min(limit, 2000))
+        if rows:
+            return rows
+    return [p.to_row() for p in series(freq, scope, k_factor=k) if p.n_quotes]
 
 
 @app.get("/api/apix/latest")
-def apix_latest(scope: str = "overall") -> dict:
+def apix_latest(scope: str = "overall", k: float | None = None) -> dict:
     from pipeline.index_engine import latest
-    p = latest(scope)
+    p = latest(scope, k_factor=k)
     if p is None:
         raise HTTPException(404, "no fare data collected yet")
-    return {**p.to_row(), "per_route": p.per_route}
+    return {**p.to_row(), "per_route": p.per_route, "fences": p.fences}
 
 
 @app.get("/api/elasticity/{route}")
-def elasticity(route: str) -> dict:
+def elasticity(route: str, k: float | None = None) -> dict:
     """Average fare by advance-purchase window — the lead-time elasticity curve."""
     from pipeline.index_engine import elasticity as _el
-    return {"route": route.upper(), "curve": _el(route.upper())}
+    return {"route": route.upper(), "curve": _el(route.upper(), k_factor=k)}
 
 
 @app.get("/api/cpi")

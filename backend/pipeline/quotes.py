@@ -39,8 +39,8 @@ _RUN_COLS = [
 ]
 _INDEX_COLS = [
     "period_type", "period", "scope", "index_value", "index_ex_festival",
-    "festival_component", "n_quotes", "routes_matched", "base_month",
-    "provisional", "computed_at",
+    "festival_component", "n_quotes", "routes_matched", "k_factor",
+    "anomalies_excluded", "base_month", "provisional", "computed_at",
 ]
 
 _SOURCE_TYPE = {

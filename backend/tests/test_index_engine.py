@@ -91,6 +91,41 @@ def test_ex_festival_and_windows(index_db):
     assert "T+7" in windows and "T+30" in windows
 
 
+def test_iqr_k_widens_the_fence_and_drops_fewer(index_db):
+    _settings, q = index_db
+    _store([q("DEL-BOM", 6000, "2026-10-01"), q("DEL-BLR", 5000, "2026-10-01"),
+            q("DEL-BOM", 6000, "2026-10-02"), q("DEL-BLR", 5000, "2026-10-02")])
+    # a spread of realistic DEL-BOM fares + a mild high outlier (13k) + a hard one (90k)
+    day = ([q("DEL-BOM", p, "2026-11-10") for p in
+            (5200, 5600, 5900, 6100, 6400, 6800, 7300, 8100, 13000, 90000)]
+           + [q("DEL-BLR", 5000, "2026-11-10")])
+    _store(day)
+    from pipeline.index_engine import series
+
+    def at(k):
+        return {p.period: p for p in series("daily", "route:DEL-BOM", k_factor=k)}["2026-11-10"]
+
+    tight, loose = at(1.5), at(4.0)
+    # widening k widens the fence and excludes no more than before
+    assert loose.fences["upper_fence"] > tight.fences["upper_fence"]
+    assert loose.anomalies_excluded <= tight.anomalies_excluded
+    # the ₹90k decoy is caught at every sane k — it never reaches the index
+    assert tight.anomalies_high >= 1 and loose.anomalies_high >= 1
+    # tight k also trims the ₹13k, so its index sits lower
+    assert tight.index_value <= loose.index_value
+    assert tight.k_factor == 1.5
+
+
+def test_p0_is_frozen_at_default_k(index_db):
+    _settings, q = index_db
+    _store([q("DEL-BOM", 6000, "2026-10-01"), q("DEL-BLR", 5000, "2026-10-01"),
+            q("DEL-BOM", 6000, "2026-10-02"), q("DEL-BLR", 5000, "2026-10-02")])
+    from pipeline.index_engine import latest
+    # dragging k must not move the base-month index off 100 (Pt == P0)
+    assert latest("overall", k_factor=1.5).index_value == 100.0
+    assert latest("overall", k_factor=6.0).index_value == 100.0
+
+
 def test_cpi_loader():
     from pipeline import cpi
     af = cpi.air_fare_series()

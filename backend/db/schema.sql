@@ -113,6 +113,8 @@ CREATE TABLE IF NOT EXISTS index_values (
     festival_component   REAL,
     n_quotes             INTEGER,
     routes_matched       INTEGER,
+    k_factor             REAL,
+    anomalies_excluded   INTEGER,
     base_month           TEXT,
     provisional          INTEGER DEFAULT 1,
     computed_at          TEXT,

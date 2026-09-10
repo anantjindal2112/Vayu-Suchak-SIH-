@@ -51,6 +51,43 @@ class IQRResult:
         return self.excluded_low + self.excluded_high
 
 
+def tukey_fences(prices: list[float] | np.ndarray, k_factor: float) -> Fences:
+    """Two-tailed Tukey fence for a plain price list (no FareRecord needed)."""
+    if k_factor <= 0:
+        raise ValueError("k_factor must be > 0")
+    arr = np.asarray(prices, dtype=float)
+    if arr.size == 0:
+        return Fences(0, 0, 0, 0, 0, k_factor)
+    q1 = float(np.percentile(arr, 25))
+    q3 = float(np.percentile(arr, 75))
+    iqr = q3 - q1
+    return Fences(q1, q3, iqr, q1 - k_factor * iqr, q3 + k_factor * iqr, k_factor)
+
+
+def filter_prices(
+    prices: list[float], k_factor: float
+) -> tuple[list[float], int, int, Fences]:
+    """
+    Partition a price list by the Tukey fence.
+    -> (clean_prices, n_below_lower, n_above_upper, fences)
+
+    The index engine calls this per (route x advance-purchase window) group, so
+    that legitimate booking-window spread is never mistaken for an outlier.
+    """
+    f = tukey_fences(prices, k_factor)
+    if not prices:
+        return [], 0, 0, f
+    clean, low, high = [], 0, 0
+    for p in prices:
+        if p < f.lower:
+            low += 1
+        elif p > f.upper:
+            high += 1
+        else:
+            clean.append(p)
+    return clean, low, high, f
+
+
 def apply_iqr_filter(records: list[FareRecord], k_factor: float) -> IQRResult:
     """
     Partition `records` into clean / anomalies by the two-tailed Tukey fence.

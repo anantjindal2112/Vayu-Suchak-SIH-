@@ -24,7 +24,7 @@ from datetime import date, datetime, timezone
 
 from config import settings
 from pipeline.base_reference import BaseP0, build_p0, q0_table
-from pipeline.festival import build_festival_dates
+from pipeline.iqr import filter_prices
 
 AGG = settings.index_aggregator
 
@@ -41,6 +41,11 @@ class IndexPoint:
     routes_matched: int
     base_month: str | None
     provisional: bool
+    k_factor: float = settings.k_factor_default
+    anomalies_excluded: int = 0
+    anomalies_low: int = 0
+    anomalies_high: int = 0
+    fences: dict | None = None        # for a route-scoped point: that route's Tukey fence
     per_route: list[dict] = field(default_factory=list)
 
     def to_row(self) -> dict:
@@ -49,7 +54,8 @@ class IndexPoint:
             "index_value": self.index_value, "index_ex_festival": self.index_ex_festival,
             "festival_component": self.festival_component, "n_quotes": self.n_quotes,
             "routes_matched": self.routes_matched, "base_month": self.base_month,
-            "provisional": int(self.provisional),
+            "provisional": int(self.provisional), "k_factor": self.k_factor,
+            "anomalies_excluded": self.anomalies_excluded,
             "computed_at": datetime.now(timezone.utc).isoformat(),
         }
 
@@ -95,22 +101,58 @@ def _quotes(c, collected_from: str, collected_to: str, scope: str) -> list[sqlit
         clauses.append("carrier = :carrier"); params["carrier"] = val
     elif kind == "window":
         clauses.append("apw_bucket = :w"); params["w"] = val
-    sql = f"SELECT route, total_fare, is_festival_season FROM fare_quotes WHERE {' AND '.join(clauses)}"
+    sql = ("SELECT route, apw_bucket, total_fare, is_festival_season "
+           f"FROM fare_quotes WHERE {' AND '.join(clauses)}")
     return c.execute(sql, params).fetchall()
+
+
+def _purify(rows, k: float, exclude_festival: bool = False):
+    """
+    Per (route x window) Tukey fence — a fare is an outlier relative to
+    comparable fares, not to the whole DB. -> (clean_prices_by_route,
+    n_low, n_high, fence_by_route)
+    """
+    groups: dict[tuple[str, str], list[float]] = {}
+    for r in rows:
+        if exclude_festival and r["is_festival_season"]:
+            continue
+        groups.setdefault((r["route"], r["apw_bucket"] or "?"), []).append(r["total_fare"])
+
+    by_route: dict[str, list[float]] = {}
+    fence_by_route: dict[str, object] = {}
+    fence_n: dict[str, int] = {}
+    low = high = 0
+    for (route, _win), prices in groups.items():
+        clean, lo, hi, f = filter_prices(prices, k)
+        clean = clean or prices                 # never drop an entire group
+        by_route.setdefault(route, []).extend(clean)
+        low += lo
+        high += hi
+        # keep the widest-sample fence per route for the histogram
+        if len(prices) > fence_n.get(route, 0):
+            fence_by_route[route] = f
+            fence_n[route] = len(prices)
+    return by_route, low, high, fence_by_route
 
 
 def compute_point(
     period_type: str, period: str, collected_from: str, collected_to: str,
     scope: str = "overall", *, base: BaseP0 | None = None,
+    k_factor: float | None = None,
 ) -> IndexPoint:
+    k = k_factor if k_factor and k_factor > 0 else settings.k_factor_default
+    # P0 is the frozen base — always purified at the default k. Only the current
+    # period's Pt responds to the k-slider, so dragging k shows real index
+    # movement (and the anomaly count / fences) rather than shifting both baskets
+    # together.
     base = base or build_p0()
     weights = q0_table()
     window = scope.split(":", 1)[1] if scope.startswith("window:") else None
     p0 = {r: base.p0(r, window) for r in weights if base.p0(r, window)}
 
-    c = _conn()
     point = IndexPoint(period_type, period, scope, None, None, None, 0, 0,
-                       base.month, base.provisional)
+                       base.month, base.provisional, k_factor=k)
+    c = _conn()
     if c is None:
         return point
     try:
@@ -121,19 +163,21 @@ def compute_point(
         return point
     point.n_quotes = len(rows)
 
-    by_route: dict[str, list[float]] = {}
-    by_route_exf: dict[str, list[float]] = {}
-    for r in rows:
-        by_route.setdefault(r["route"], []).append(r["total_fare"])
-        if not r["is_festival_season"]:
-            by_route_exf.setdefault(r["route"], []).append(r["total_fare"])
+    clean_by_route, low, high, fences = _purify(rows, k)
+    point.anomalies_low, point.anomalies_high = low, high
+    point.anomalies_excluded = low + high
 
-    pt = {k: _agg(v) for k, v in by_route.items()}
+    scope_route = scope.split(":", 1)[1] if scope.startswith("route:") else None
+    if scope_route and scope_route in fences:
+        point.fences = fences[scope_route].to_dict()
+
+    pt = {r: _agg(v) for r, v in clean_by_route.items() if v}
     idx, per, matched = _laspeyres(pt, p0, weights)
     point.index_value, point.per_route, point.routes_matched = idx, per, matched
 
-    if by_route_exf and len(by_route_exf) != 0:
-        pt_exf = {k: _agg(v) for k, v in by_route_exf.items()}
+    exf_by_route, *_ = _purify(rows, k, exclude_festival=True)
+    if exf_by_route and any(exf_by_route.values()):
+        pt_exf = {r: _agg(v) for r, v in exf_by_route.items() if v}
         exf, _, _ = _laspeyres(pt_exf, p0, weights)
         point.index_ex_festival = exf
         if idx is not None and exf is not None:
@@ -149,7 +193,9 @@ def _collection_days(c) -> list[str]:
         "SELECT DISTINCT collected_date d FROM fare_quotes ORDER BY d").fetchall()]
 
 
-def series(period_type: str, scope: str = "overall") -> list[IndexPoint]:
+def series(
+    period_type: str, scope: str = "overall", *, k_factor: float | None = None
+) -> list[IndexPoint]:
     c = _conn()
     if c is None:
         return []
@@ -159,10 +205,11 @@ def series(period_type: str, scope: str = "overall") -> list[IndexPoint]:
         c.close()
     if not days:
         return []
-    base = build_p0()
+    k = k_factor if k_factor and k_factor > 0 else settings.k_factor_default
+    base = build_p0()          # frozen base — default k
 
     if period_type == "daily":
-        return [compute_point("daily", d, d, d, scope, base=base) for d in days]
+        return [compute_point("daily", d, d, d, scope, base=base, k_factor=k) for d in days]
 
     buckets: dict[str, list[str]] = {}
     for d in days:
@@ -176,17 +223,18 @@ def series(period_type: str, scope: str = "overall") -> list[IndexPoint]:
 
     out = []
     for key, ds in sorted(buckets.items()):
-        out.append(compute_point(period_type, key, min(ds), max(ds), scope, base=base))
+        out.append(compute_point(period_type, key, min(ds), max(ds), scope, base=base, k_factor=k))
     return out
 
 
-def latest(scope: str = "overall") -> IndexPoint | None:
-    daily = series("daily", scope)
+def latest(scope: str = "overall", *, k_factor: float | None = None) -> IndexPoint | None:
+    daily = series("daily", scope, k_factor=k_factor)
     return daily[-1] if daily else None
 
 
-def elasticity(route: str) -> list[dict]:
-    """Average fare by advance-purchase window for a route — the lead-time curve."""
+def elasticity(route: str, k_factor: float | None = None) -> list[dict]:
+    """Average IQR-purified fare by advance-purchase window — the lead-time curve."""
+    k = k_factor if k_factor and k_factor > 0 else settings.k_factor_default
     c = _conn()
     if c is None:
         return []
@@ -194,12 +242,15 @@ def elasticity(route: str) -> list[dict]:
         rows = c.execute(
             "SELECT apw_bucket, total_fare FROM fare_quotes "
             "WHERE route = ? AND fare_class='economy' AND total_fare IS NOT NULL "
-            "AND apw_bucket IS NOT NULL", (route,)).fetchall()
+            "AND is_sold_out = 0 AND apw_bucket IS NOT NULL", (route,)).fetchall()
     finally:
         c.close()
     by_w: dict[str, list[float]] = {}
     for r in rows:
         by_w.setdefault(r["apw_bucket"], []).append(r["total_fare"])
     order = ["T+1", "T+7", "T+15", "T+30", "T+45"]
+    for w in list(by_w):
+        clean, *_ = filter_prices(by_w[w], k)
+        by_w[w] = clean or by_w[w]
     return [{"window": w, "avg_fare": round(_agg(by_w[w]), 0), "n": len(by_w[w])}
             for w in order if w in by_w]

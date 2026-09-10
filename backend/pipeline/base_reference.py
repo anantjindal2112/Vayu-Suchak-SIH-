@@ -86,9 +86,17 @@ class BaseP0:
         return self.by_route.get(route)
 
 
-def build_p0(aggregator: str | None = None) -> BaseP0:
-    """Mean/median base-month fare per (route, window) and per route."""
+def build_p0(aggregator: str | None = None, k_factor: float | None = None) -> BaseP0:
+    """
+    Base fare per (route, window) and per route — the mean/median of the
+    IQR-purified base-month quotes. Fences are computed per (route, window) so
+    booking-window spread is never treated as an outlier, matching the way the
+    index engine filters Pt.
+    """
+    from pipeline.iqr import filter_prices
+
     agg = aggregator or settings.index_aggregator
+    k = k_factor if k_factor and k_factor > 0 else settings.k_factor_default
     month = base_month()
     res = BaseP0(month=month)
     c = _conn()
@@ -103,7 +111,8 @@ def build_p0(aggregator: str | None = None) -> BaseP0:
         res.provisional = res.collection_days < settings.index_base_min_days
 
         # provisional -> use everything so far; final -> only the base month
-        where = "" if res.provisional else "WHERE collected_date LIKE :m"
+        where = "WHERE is_sold_out = 0" if res.provisional else \
+                "WHERE is_sold_out = 0 AND collected_date LIKE :m"
         params = {} if res.provisional else {"m": month + "%"}
         rows = c.execute(
             f"SELECT route, apw_bucket, total_fare, fare_class FROM fare_quotes {where}",
@@ -122,14 +131,21 @@ def build_p0(aggregator: str | None = None) -> BaseP0:
             return sum(vals) / n
         return vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2
 
+    # group by (route, window), IQR-purify each group, then aggregate
+    groups: dict[tuple[str, str], list[float]] = {}
+    for r in econ:
+        groups.setdefault((r["route"], r["apw_bucket"] or "?"), []).append(r["total_fare"])
+
     rw: dict[tuple[str, str], list[float]] = {}
     r_: dict[str, list[float]] = {}
-    for r in econ:
-        r_.setdefault(r["route"], []).append(r["total_fare"])
-        if r["apw_bucket"]:
-            rw.setdefault((r["route"], r["apw_bucket"]), []).append(r["total_fare"])
-    res.by_route = {k: round(_agg(v), 2) for k, v in r_.items()}
-    res.by_route_window = {k: round(_agg(v), 2) for k, v in rw.items()}
+    for (route, win), prices in groups.items():
+        clean, _, _, _ = filter_prices(prices, k)
+        clean = clean or prices        # never drop a whole group
+        r_.setdefault(route, []).extend(clean)
+        if win != "?":
+            rw[(route, win)] = clean
+    res.by_route = {k_: round(_agg(v), 2) for k_, v in r_.items() if v}
+    res.by_route_window = {k_: round(_agg(v), 2) for k_, v in rw.items() if v}
     return res
 
 
