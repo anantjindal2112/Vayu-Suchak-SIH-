@@ -20,8 +20,15 @@
     <key>Label</key>
     <string>com.vayu-suchak.collector</string>
 
+    <!-- caffeinate holds the Mac awake for the whole run: after a scheduled
+         5:55 wake with the lid closed, macOS would otherwise doze back off
+         (especially on battery) before or during collection. -i = no idle
+         sleep, -m = no disk sleep, -s = no system sleep on AC. When the
+         collector exits, caffeinate exits and the Mac sleeps normally. -->
     <key>ProgramArguments</key>
     <array>
+        <string>/usr/bin/caffeinate</string>
+        <string>-ims</string>
         <string>__VENV_PYTHON__</string>
         <string>-u</string>
         <string>-m</string>
