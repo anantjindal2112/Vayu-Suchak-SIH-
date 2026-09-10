@@ -2187,7 +2187,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
     if (d.index != null && VS.f9 && VS.f9.onComplete) {
       const cr = d.corridor_row || {};
       VS.f9.onComplete({
-        runId: runId, corridor: s.corridor, index: d.index, exf: d.index_ex_festival,
+        runId: (d.run_id || '').slice(0, 8), corridor: s.corridor, index: d.index, exf: d.index_ex_festival,
         k: s.kFactor, excl: d.anomalies || 0,
         lower: (d.fences || {}).lower_fence, upper: (d.fences || {}).upper_fence,
         fest: d.festival_component || 0, festFlags: d.festival_flagged || 0,
@@ -2202,6 +2202,26 @@ document.getElementById('devToggle').addEventListener('click', () => {
   // lets the F9 replay scrubber keep the split-flap's animation origin in sync
   // with whatever snapshot is currently on screen
   VS.syncIndex = (v) => { if (isFinite(v)) curIndex = +v; };
+
+  /* paint the readout from the daily-collected APIx (/api/apix/latest) without
+     running an audit — the "it's already there" layer shown on page load. */
+  VS.showLatest = (d) => {
+    if (!d || d.index_value == null || hasRun) return;
+    app.classList.add('is-live');
+    splitFlapTo(curIndex, d.index_value, 700);
+    curIndex = d.index_value;
+    flap.classList.remove('punch'); void flap.offsetWidth; flap.classList.add('punch');
+    readoutPanel.classList.add('complete');
+    countUp(exfestVal, d.index_ex_festival != null ? d.index_ex_festival : d.index_value, 600, 2);
+    const fc = d.festival_component || 0;
+    deltaChip.hidden = Math.abs(fc) < 1.0;
+    deltaChip.textContent = '▼ ' + fc.toFixed(2);
+    metaLine.textContent = metaFor(d.index_value)
+      + ` · ${d.routes_matched}/${(d.per_route || []).length || d.routes_matched} routes`
+      + (d.provisional ? ' · provisional' : '');
+    consoleChip.textContent = 'daily';
+    setDot('ok', 'DAILY COLLECTION');
+  };
 })();
 </script>
 
@@ -2568,6 +2588,25 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
   const baseTag  = document.getElementById('baseTag');
   const history = [];   // { idx, exf, corr }
 
+  /* real MoSPI CPI "Air Fare (Economy, adult)" — rebased so the base-year
+     (2022) average = 100, matching the VAYU index base. Replaces the old
+     synthetic drift. */
+  let cpiSeries = [];   // [{ month, v }]  ascending, 2022 onward
+  (async function loadCPI() {
+    try {
+      const r = await fetch('/api/cpi'); if (!r.ok) return;
+      const raw = (await r.json()).air_fare || [];
+      const since = raw.filter((p) => p.month >= '2022-01' && p.index);
+      const anchor2022 = since.filter((p) => p.month.startsWith('2022'));
+      const base = anchor2022.length
+        ? anchor2022.reduce((a, p) => a + p.index, 0) / anchor2022.length
+        : (since[0] && since[0].index);
+      if (!base) return;
+      cpiSeries = since.map((p) => ({ month: p.month, v: (p.index / base) * 100 }));
+      drawHistoryChart(false);
+    } catch (e) { /* leave the CPI line hidden */ }
+  })();
+
   /* dot hover — delegated on the <g>, survives hDots.innerHTML being replaced each redraw */
   (function initChartTip() {
     const tip = document.getElementById('chartTip');
@@ -2590,9 +2629,9 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     hChip.textContent = n + (n === 1 ? ' run' : ' runs');
     if (!n) { hLine.style.opacity = 0; cpiLine.setAttribute('points', ''); hDots.innerHTML = ''; hPen.style.opacity = 0; if (hSolo) { hSolo.style.opacity = 0; hSolo.classList.remove('on'); } hNote.style.opacity = 1; hNote.textContent = 'awaiting first audit'; return; }
 
-    // CPI reference: a gentle synthetic drift anchored to the first audit (we don't scrape CPI)
-    const cpiAt = (i) => history[0].idx + i * 0.3;
-    const vals = history.map((h) => h.idx).concat([cpiAt(0), cpiAt(n - 1)]);
+    // real CPI air-fare line (2022 = 100), drawn full-width as context
+    const cpiVals = cpiSeries.map((p) => p.v);
+    const vals = history.map((h) => h.idx).concat(cpiVals.length ? cpiVals : []);
     const dMin = Math.min(...vals), dMax = Math.max(...vals);
     const pad = Math.max(1.4, (dMax - dMin) * 0.32);   // focus on the data, keep small moves visible
     const lo = dMin - pad;
@@ -2609,9 +2648,15 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     baseTag.textContent = inRange ? '100' : (100 < lo ? '↓100' : '↑100');
     baseTag.style.top = ((y100 / CH) * baseTag.parentElement.clientHeight - 5) + 'px';
 
-    // CPI reference — a gentle synthetic drift (we don't scrape CPI; shown for context)
-    const cpiPts = history.map((h, i) => `${X(i).toFixed(1)},${Y(cpiAt(i)).toFixed(1)}`).join(' ');
-    cpiLine.setAttribute('points', cpiPts);
+    // CPI air-fare line — real MoSPI monthly series, full chart width
+    if (cpiSeries.length > 1) {
+      const cx = (i) => PAD + (i / (cpiSeries.length - 1)) * (CW - 2 * PAD);
+      cpiLine.setAttribute('points',
+        cpiSeries.map((p, i) => `${cx(i).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' '));
+      cpiLine.style.opacity = '.7';
+    } else {
+      cpiLine.setAttribute('points', ''); cpiLine.style.opacity = '0';
+    }
 
     const vayuPts = history.map((h, i) => `${X(i).toFixed(1)},${Y(h.idx).toFixed(1)}`).join(' ');
     hDots.innerHTML = history.map((h, i) =>
@@ -2656,6 +2701,7 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
      per-route indices. */
   const AL_TAPE = ['6E', 'AI', 'UK', 'SG', 'QP', 'IX'];
   let fareTape = null;   // [{ al, fno, price, excl, tier }]
+  let routeIndex = [];   // [{ route, rel, Pt }] — daily APIx per-route, for the ticker + map
   function commitAudit(corridor, sim) {
     const key = canonCorr(corridor);
     audited.add(key);
@@ -2705,6 +2751,17 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     // base-year reference (P0, Q0) per corridor — the denominator of the index
     baseRef: (corr) => ({ ...baseRef(corr) }),
     setSubIndex: (corr, v) => { auditedVal[canonCorr(corr)] = v; audited.add(canonCorr(corr)); paintArcs(); },
+    // seed every arc + the ticker from the daily APIx per-route table
+    seedFromLatest: (perRoute) => {
+      if (!Array.isArray(perRoute)) return;
+      routeIndex = perRoute.map((r) => ({ route: r.route, rel: r.rel, Pt: r.Pt }));
+      perRoute.forEach((r) => {
+        const k = canonCorr(r.route);
+        if (isFinite(r.rel)) { auditedVal[k] = r.rel; audited.add(k); }
+      });
+      paintArcs();
+    },
+    routeIndex: () => routeIndex,
     get curCorridor() { return curCorridor; },
     get curK() { return curK; },
   };
@@ -2771,6 +2828,20 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     const tape = (window.VS.viz && window.VS.viz.fareTape) ? window.VS.viz.fareTape() : null;
     const st = (window.VS.getState) ? window.VS.getState() : null;
     if (!tape || !tape.length) {
+      // daily APIx per-route sub-index feed (real)
+      const ri = (window.VS.viz && window.VS.viz.routeIndex) ? window.VS.viz.routeIndex() : [];
+      if (ri.length) {
+        const cls = (v) => (v < 108 ? 'down' : v < 120 ? 'mid' : 'excl');
+        const arr = (v) => (v >= 100 ? '▲' : '▼');
+        const items = ri.slice().sort((a, b) => b.rel - a.rel).map((r) =>
+          `<span class="ti"><b>${r.route.replace('-', '–')}</b> ` +
+          `<span class="${cls(r.rel)}">${r.rel.toFixed(1)} ${arr(r.rel)}</span></span>`);
+        const one = `<span class="ti head">APIx · per-route · base 2022 = 100</span>` +
+                    items.join('') + `<span class="ti dim">daily collection</span>`;
+        track.innerHTML = one + one;
+        track.style.animationDuration = Math.max(60, ri.length * 2) + 's';
+        return;
+      }
       const one = `<span class="ti head">VAYU-SUCHAK · scraped-fare feed</span>` +
                   `<span class="ti dim">select a route + date range, press Execute — live fares stream here</span>` +
                   `<span class="ti dim">base 2022 = 100</span>`;
@@ -2795,8 +2866,10 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     track.style.animation = '';
     track.style.animationDuration = Math.max(60, Math.round(tape.length * 1.2)) + 's';
   }
+  window.__renderTicker = renderTicker;
   renderTicker();
-  setInterval(() => { if (!app.classList.contains('is-live')) renderTicker(); }, 15000);
+  setInterval(() => { if (!app.classList.contains('is-live') || !fareTapeLive()) renderTicker(); }, 15000);
+  function fareTapeLive() { const t = window.VS.viz && window.VS.viz.fareTape && window.VS.viz.fareTape(); return t && t.length; }
 
   /* ---- telemetry jitter (only while running) ----------- */
   const latEl = document.querySelector('[data-tile="latency"]');
@@ -3968,27 +4041,57 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     window.__vsCorridors = routes;
   }
 
-  /* ---- seed the history chart from past runs -------------- */
+  /* ---- seed the history chart + readout from the daily-collected APIx ----
+     falls back to past manual runs if no daily series exists yet. */
   async function loadHistory() {
     if (!(window.VS && VS.viz && VS.viz.pushHistory)) return;
-    let rows;
+
+    // 1 · the daily APIx time-series (real, from the 6 AM collector)
+    let daily = [];
     try {
-      const r = await fetch(API + '/api/runs?limit=20', { cache: 'no-store' });
-      if (!r.ok) return;
-      rows = await r.json();
-    } catch (e) { return; }
-    if (!Array.isArray(rows) || !rows.length) return;
-    rows.slice().reverse().forEach((row) => {
-      const idx = Number(row.index_value);
-      const exf = row.index_ex_festival != null ? Number(row.index_ex_festival) : idx;
-      if (isFinite(idx)) {
-        try { VS.viz.pushHistory(idx, exf); } catch (e) {}
-        if (VS.f9 && VS.f9._history) VS.f9._history.push({ idx, exf, corr: row.corridor });
-      }
-    });
+      const r = await fetch(API + '/api/apix?scope=overall&freq=daily', { cache: 'no-store' });
+      if (r.ok) daily = await r.json();
+    } catch (e) { /* ignore */ }
+
+    if (Array.isArray(daily) && daily.length) {
+      daily.forEach((p) => {
+        const idx = Number(p.index_value);
+        const exf = p.index_ex_festival != null ? Number(p.index_ex_festival) : idx;
+        if (isFinite(idx)) {
+          try { VS.viz.pushHistory(idx, exf); } catch (e) {}
+          if (VS.f9 && VS.f9._history) VS.f9._history.push({ idx, exf, corr: 'basket' });
+        }
+      });
+    } else {
+      // 2 · fallback: past manual audits
+      try {
+        const r = await fetch(API + '/api/runs?limit=20', { cache: 'no-store' });
+        if (!r.ok) return;
+        const rows = await r.json();
+        if (!Array.isArray(rows) || !rows.length) return;
+        rows.slice().reverse().forEach((row) => {
+          const idx = Number(row.index_value);
+          const exf = row.index_ex_festival != null ? Number(row.index_ex_festival) : idx;
+          if (isFinite(idx)) { try { VS.viz.pushHistory(idx, exf); } catch (e) {} }
+        });
+      } catch (e) { return; }
+    }
   }
 
-  const boot = () => { loadCorridors(); loadHistory(); };
+  /* ---- the "it's already there" layer: paint today's APIx on load ---- */
+  async function loadLatest() {
+    if (!(window.VS && VS.showLatest)) return;
+    try {
+      const r = await fetch(API + '/api/apix/latest?scope=overall', { cache: 'no-store' });
+      if (!r.ok) return;
+      const d = await r.json();
+      VS.showLatest(d);
+      if (VS.viz && VS.viz.seedFromLatest) VS.viz.seedFromLatest(d.per_route || []);
+      if (VS.viz && VS.viz.routeIndex && window.__renderTicker) window.__renderTicker();
+    } catch (e) { /* stays DORMANT until Execute */ }
+  }
+
+  const boot = () => { loadCorridors(); loadHistory(); loadLatest(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();
