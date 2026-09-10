@@ -10,6 +10,7 @@ acquisition and Travelpayouts are both unreachable, the newest snapshot for
 
 from __future__ import annotations
 
+import contextlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,7 +42,39 @@ def write(source: str, corridor: str, records: list[FareRecord]) -> Path:
         "records": [r.to_dict() for r in records],
     }
     path.write_text(json.dumps(payload, indent=2, default=str))
+    prune(source, corridor)
     return path
+
+
+def prune(source: str, corridor: str, keep: int | None = None) -> int:
+    """Keep only the `keep` newest snapshots for one (source, corridor); delete
+    the rest. The cache is a fallback, not an archive — old snapshots have no
+    value once a fresher one exists. -> number of files deleted."""
+    keep = settings.cache_keep_per_source if keep is None else keep
+    if keep <= 0:
+        return 0
+    snaps = sorted(_dir().glob(f"{_stem(source, corridor)}__*.json"))
+    stale = snaps[:-keep] if len(snaps) > keep else []
+    for f in stale:
+        with contextlib.suppress(OSError):
+            f.unlink()
+    return len(stale)
+
+
+def prune_all(keep: int | None = None) -> int:
+    """Prune every (source, corridor) pair in the cache. -> files deleted."""
+    seen: set[tuple[str, str]] = set()
+    total = 0
+    for f in _dir().glob("*__*__*.json"):
+        parts = f.name.split("__")
+        if len(parts) != 3:
+            continue
+        key = (parts[0], parts[1])
+        if key in seen:
+            continue
+        seen.add(key)
+        total += prune(parts[0], parts[1], keep)
+    return total
 
 
 def newest(source: str, corridor: str) -> tuple[list[FareRecord], str | None]:

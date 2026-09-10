@@ -101,6 +101,9 @@ class Settings(BaseSettings):
     # --- paths ---
     data_dir: str = "data"
     cache_dir: str = "data/cache"
+    # the on-disk cache is a fallback, not an archive — keep only this many
+    # snapshots per (source, corridor); older ones are deleted on write
+    cache_keep_per_source: int = Field(default=3, ge=1, le=100)
     base_reference_path: str = "data/base_year_reference.json"
     # MoSPI CPI series live in data/mospi/*.csv, loaded directly by pipeline/cpi.py
 
