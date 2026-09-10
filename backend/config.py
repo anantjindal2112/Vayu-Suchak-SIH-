@@ -31,6 +31,25 @@ class Settings(BaseSettings):
     date_range_max_days: int = Field(default=90, ge=1, le=365)
     base_period: str = "2022"
 
+    # --- daily collection (scripts/collect.py + the launchd job) ---
+    # advance-purchase windows (days before departure) the collector scrapes
+    apw_windows: str = "1,7,15,30,45"
+    # week-1 basket: the highest-traffic city pairs, both directions. Widen to
+    # the full DGCA-ranked basket once recent DGCA passenger data is loaded.
+    collection_routes: str = (
+        "DEL-BOM,BOM-DEL,DEL-BLR,BLR-DEL,BOM-BLR,BLR-BOM,"
+        "DEL-CCU,CCU-DEL,DEL-HYD,HYD-DEL,DEL-MAA,MAA-DEL,"
+        "BLR-CCU,CCU-BLR,BLR-HYD,HYD-BLR,BOM-CCU,CCU-BOM,DEL-GAU,GAU-DEL"
+    )
+
+    @property
+    def apw_window_list(self) -> tuple[int, ...]:
+        return tuple(int(w) for w in self.apw_windows.split(",") if w.strip())
+
+    @property
+    def collection_route_list(self) -> list[str]:
+        return [r.strip().upper() for r in self.collection_routes.split(",") if r.strip()]
+
     # --- persistence ---
     pg_dsn: str = ""
     pg_connect_timeout: int = 3

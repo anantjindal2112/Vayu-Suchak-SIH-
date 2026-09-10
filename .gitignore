@@ -19,6 +19,8 @@ backend/db/fallback.sqlite-shm
 backend/models/*.joblib
 backend/data/cache/*.json
 backend/data/cache/robots/
+backend/data/collector.log
+backend/data/backups/
 backend/data/kaggle/*
 backend/data/dgca/*
 

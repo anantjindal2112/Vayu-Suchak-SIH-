@@ -24,16 +24,14 @@ from datetime import date, datetime, timezone
 
 from config import settings
 from pipeline import festival
-from pipeline.apw import DEFAULT_WINDOWS, target_departure_dates
-from pipeline.laspeyres import load_base_reference
+from pipeline.apw import target_departure_dates
 from pipeline.scrape import cache as cache_mod
 from pipeline.scrape.pool import scrape_pool
 from pipeline.quotes import record_collection_run, store_quotes
 
 
 def _basket() -> list[str]:
-    base, _ = load_base_reference(settings.base_reference)
-    return sorted(base.keys())
+    return settings.collection_route_list
 
 
 async def _collect_route(route: str, windows: tuple[int, ...], mode: str) -> tuple[list, dict]:
@@ -111,7 +109,8 @@ def main() -> None:
     args = ap.parse_args()
 
     routes = [r.strip().upper() for r in args.routes.split(",")] if args.routes else _basket()
-    windows = (tuple(int(w) for w in args.windows.split(",")) if args.windows else DEFAULT_WINDOWS)
+    windows = (tuple(int(w) for w in args.windows.split(",")) if args.windows
+               else settings.apw_window_list)
     asyncio.run(run(routes, windows, args.mode))
 
 
