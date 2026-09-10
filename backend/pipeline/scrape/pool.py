@@ -44,8 +44,10 @@ class PoolResult:
         }
 
 
-async def scrape_pool(corridor: str, days: list[date]) -> PoolResult:
-    adapters = get_adapters()
+async def scrape_pool(
+    corridor: str, days: list[date], *, skip: set[str] | None = None
+) -> PoolResult:
+    adapters = [a for a in get_adapters() if not skip or a.name not in skip]
     sem = asyncio.Semaphore(settings.scrape_concurrency)
 
     async def _run(adapter):

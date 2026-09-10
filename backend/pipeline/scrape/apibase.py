@@ -97,6 +97,7 @@ class ApiSourceAdapter(abc.ABC):
                 headers=BASE_HEADERS,
                 follow_redirects=True,
             ) as client:
+                await ratelimit.acquire(f"https://{self.base_domain}/")
                 await self.prepare(client, corridor)
                 await ratelimit.acquire(f"https://{self.base_domain}/")
                 ranged = await self.fetch_all(client, corridor, days)

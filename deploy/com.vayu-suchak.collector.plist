@@ -23,14 +23,23 @@
     <key>ProgramArguments</key>
     <array>
         <string>__VENV_PYTHON__</string>
+        <string>-u</string>
         <string>-m</string>
         <string>scripts.collect</string>
         <string>--mode</string>
         <string>auto</string>
+        <string>--trigger</string>
+        <string>scheduled</string>
     </array>
 
     <key>WorkingDirectory</key>
     <string>__BACKEND_DIR__</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONUNBUFFERED</key>
+        <string>1</string>
+    </dict>
 
     <key>StartCalendarInterval</key>
     <dict>

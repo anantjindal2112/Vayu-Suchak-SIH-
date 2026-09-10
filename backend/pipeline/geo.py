@@ -47,6 +47,26 @@ def metro(code: str) -> str:
     return AIRPORT_TO_METRO.get(c, c)
 
 
+# Indian scheduled domestic carriers — the index is a *domestic* airfare index,
+# so a Google-Flights routing on Emirates / SriLankan / Thai is dropped.
+DOMESTIC_CARRIERS: frozenset[str] = frozenset({
+    "6E",   # IndiGo
+    "AI",   # Air India
+    "IX",   # Air India Express
+    "QP",   # Akasa Air
+    "SG",   # SpiceJet
+    "UK",   # Vistara (merged into AI, still on old tickets)
+    "S5",   # Star Air
+    "9I",   # Alliance Air
+    "I5",   # AIX Connect (ex-AirAsia India, merged)
+    "2T",   # TruJet
+})
+
+
+def is_domestic_carrier(code: str) -> bool:
+    return str(code).strip().upper() in DOMESTIC_CARRIERS
+
+
 def same_metro(a: str, b: str) -> bool:
     return metro(a) == metro(b)
 

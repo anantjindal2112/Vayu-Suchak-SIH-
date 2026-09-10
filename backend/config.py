@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     # --- daily collection (scripts/collect.py + the launchd job) ---
     # advance-purchase windows (days before departure) the collector scrapes
     apw_windows: str = "1,7,15,30,45"
+    # adapters the *scheduled* collector skips to keep a full-basket run under
+    # ~30 min on a laptop. Cleartrip (Playwright, 5 pages/route) is the slow one;
+    # Google Flights + Yatra already give all-carrier coverage. Cleartrip still
+    # runs for on-demand /api/execute-audit and manual `collect --routes ...`.
+    collection_skip_sources: str = "cleartrip"
+    # routes collected concurrently (API sources benefit; per-domain rate limits
+    # still serialise same-host calls)
+    collection_concurrency: int = Field(default=3, ge=1, le=8)
     # week-1 basket: the highest-traffic city pairs, both directions. Widen to
     # the full DGCA-ranked basket once recent DGCA passenger data is loaded.
     collection_routes: str = (
