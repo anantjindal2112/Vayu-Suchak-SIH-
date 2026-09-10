@@ -18,6 +18,7 @@ backend/db/fallback.sqlite-wal
 backend/db/fallback.sqlite-shm
 backend/models/*.joblib
 backend/data/cache/*.json
+backend/data/cache/robots/
 backend/data/kaggle/*
 backend/data/dgca/*
 

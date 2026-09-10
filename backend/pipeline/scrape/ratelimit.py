@@ -14,9 +14,12 @@ as a second guard, run a raw prefix scan of the `User-agent: *` block.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
 import urllib.robotparser
+from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
@@ -27,14 +30,48 @@ _locks: dict[str, asyncio.Lock] = {}
 _last_hit: dict[str, float] = {}
 _robots_cache: dict[str, "RobotsRules"] = {}
 
+# a robots.txt fetched successfully is reused from disk for this long, so a
+# transient edge 403 / stream-reset on a re-fetch never flips a permitted site
+# to blocked (feature 1.9: "fetch, cache, respect disallow").
+_ROBOTS_DISK_TTL_S = 24 * 3600
+
 USER_AGENTS = [
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "(KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+    "(KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "(KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36",
 ]
+
+
+def _robots_disk_path() -> Path:
+    p = settings.cache_path / "robots"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _robots_disk_read(host: str) -> str | None:
+    f = _robots_disk_path() / f"{host}.json"
+    try:
+        blob = json.loads(f.read_text())
+    except (OSError, ValueError):
+        return None
+    age = time.time() - blob.get("epoch", 0)
+    if age > _ROBOTS_DISK_TTL_S:
+        return None
+    return blob.get("text", "")
+
+
+def _robots_disk_write(host: str, text: str) -> None:
+    f = _robots_disk_path() / f"{host}.json"
+    try:
+        f.write_text(json.dumps(
+            {"host": host, "fetched_at": datetime.now(timezone.utc).isoformat(),
+             "epoch": time.time(), "text": text}
+        ))
+    except OSError:
+        pass
 
 
 def _domain(url: str) -> str:
@@ -120,12 +157,27 @@ async def _load_rules(url: str) -> RobotsRules:
         return cached
     robots_url = f"{urlparse(url).scheme}://{d}/robots.txt"
 
+    # a recent successful fetch on disk wins — edges throttle repeat /robots.txt
+    # hits, and a permitted site must not flip to blocked on a transient reset.
+    disk = _robots_disk_read(d)
+    if disk is not None:
+        rules = RobotsRules(disk)
+        _robots_cache[d] = rules
+        return rules
+
     text: str | None = None
     for attempt in range(3):
         try:
+            # http2: several airline edges (Akamai) hang or 403 plain HTTP/1.1
+            # clients, which would make a served robots.txt look "unreachable"
+            # and trip the fail-closed path for a site that actually allows us.
             async with httpx.AsyncClient(
-                timeout=12, follow_redirects=True,
-                headers={"User-Agent": pick_user_agent(attempt)},
+                timeout=12, follow_redirects=True, http2=True,
+                headers={
+                    "User-Agent": pick_user_agent(attempt),
+                    "Accept": "text/plain,*/*",
+                    "Accept-Language": "en-US,en;q=0.9",
+                },
             ) as client:
                 resp = await client.get(robots_url)
             text = resp.text if resp.status_code == 200 else ""  # 404 == no rules
@@ -140,6 +192,7 @@ async def _load_rules(url: str) -> RobotsRules:
         # the caller can be conservative.
         raise RobotsUnavailable(robots_url)
 
+    _robots_disk_write(d, text)
     rules = RobotsRules(text)
     _robots_cache[d] = rules
     return rules

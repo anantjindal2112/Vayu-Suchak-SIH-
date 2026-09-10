@@ -53,7 +53,7 @@ async def run_audit(params) -> AsyncIterator[str]:
 
     # ---- 1 · acquisition (3-tier fallback chain) -----------------------
     try:
-        ingest = await fetch_fares(corridor, params.days(), mode=params.mode)
+        ingest = await fetch_fares(corridor, params.start, params.end, mode=params.mode)
     except Exception as exc:  # noqa: BLE001
         yield sse("INGEST", f"acquisition failed: {exc}", done=True, error=True)
         return
@@ -212,5 +212,6 @@ def _assemble_row(run_id, params, ingest, fcount, breakdown, iqr_res, integ, idx
         "ingestion_source": ingest.ingestion_source,
         "tiers_used": ingest.tiers_used,
         "sources_degraded": len(ingest.pool.sources_degraded) if ingest.pool else 0,
+        "degraded_sources": ingest.pool.sources_degraded if ingest.pool else [],
         "created_at": started.isoformat(),
     }

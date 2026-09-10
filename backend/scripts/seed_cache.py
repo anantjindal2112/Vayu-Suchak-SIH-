@@ -43,16 +43,19 @@ def _from_economy_csv() -> dict[str, list[dict]]:
     df = pd.read_csv(path, dtype=str, keep_default_na=False)
     df.columns = [c.strip().lstrip("﻿") for c in df.columns]
     rng = random.Random(2026)
-    # scatter fares across the next 60 days so cache-mode audits land on real
-    # upcoming dates and festival flagging works for whatever's in range
+    # This snapshot represents "fares captured today for Q4 2026 travel". Scatter
+    # departure dates across a realistic booking window — roughly 3 weeks to
+    # ~4 months out — so every dashboard preset (Diwali +/-7d, Nov 2026, Q4 2026)
+    # lands on real observations and festival flagging has something to flag.
     window_start = date.today()
+    lead_min, lead_max = 21, 120
     out: dict[str, list[dict]] = {}
     for r in df.to_dict("records"):
         ia, ib = city_to_iata(r.get("from", "")), city_to_iata(r.get("to", ""))
         if not (ia and ib) or ia == ib:
             continue
         route = f"{ia}-{ib}"
-        dep_day = window_start + timedelta(days=rng.randint(0, 60))
+        dep_day = window_start + timedelta(days=rng.randint(lead_min, lead_max))
         dep = _iso_on(dep_day, r.get("dep_time", ""))
         out.setdefault(route, []).append(
             {

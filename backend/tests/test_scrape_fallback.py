@@ -38,7 +38,7 @@ async def test_falls_through_to_cache_when_pool_empty(cache_dir, monkeypatch):
     monkeypatch.setattr(ingest, "scrape_pool", empty_pool)
 
     from datetime import date
-    res = await ingest.fetch_fares("DEL-BOM", [date(2026, 11, 8)], mode="auto")
+    res = await ingest.fetch_fares("DEL-BOM", date(2026, 11, 1), date(2026, 11, 30), mode="auto")
     assert res.records
     assert res.ingestion_source == "cache"
     assert "cache" in res.tiers_used
@@ -49,7 +49,24 @@ async def test_falls_through_to_cache_when_pool_empty(cache_dir, monkeypatch):
 async def test_cache_only_mode(cache_dir):
     cache.write("indigo", "DEL-BOM", [_fake_record(5000, i) for i in range(12)])
     from datetime import date
-    res = await ingest.fetch_fares("DEL-BOM", [date(2026, 11, 8)], mode="cache")
+    res = await ingest.fetch_fares("DEL-BOM", date(2026, 11, 1), date(2026, 11, 30), mode="cache")
     assert res.ingestion_source == "cache"
     assert res.tiers_used == ["cache"]
     assert len(res.records) == 12
+
+
+@pytest.mark.asyncio
+async def test_date_window_excludes_out_of_range_fares(cache_dir):
+    """A fare that departs outside [start, end] is not ingested (feature 0.4 / F8.1)."""
+    from datetime import date
+    in_window = [_fake_record(5000, i) for i in range(10)]            # depart 2026-11-08
+    out_window = [
+        FareRecord(flight_id=f"6E-far-{i}", route="DEL-BOM", price=5000, currency="INR",
+                   departure_ts="2027-03-01T06:15:00+05:30", airline="6E", source="cache",
+                   ingestion_source="cache")
+        for i in range(10)
+    ]
+    cache.write("indigo", "DEL-BOM", in_window + out_window)
+    res = await ingest.fetch_fares("DEL-BOM", date(2026, 11, 1), date(2026, 11, 30), mode="cache")
+    assert len(res.records) == 10
+    assert all(r.departure_ts.startswith("2026-11") for r in res.records)

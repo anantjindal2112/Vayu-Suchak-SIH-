@@ -50,8 +50,12 @@ def newest(source: str, corridor: str) -> tuple[list[FareRecord], str | None]:
     if not matches:
         return [], None
     data = json.loads(matches[-1].read_text())
-    records = [normalise(row, ingestion_source="cache") for row in data.get("records", [])]
-    return records, data.get("scraped_at")
+    scraped_at = data.get("scraped_at")
+    records = [
+        normalise(row, ingestion_source="cache", collected_at=scraped_at)
+        for row in data.get("records", [])
+    ]
+    return records, scraped_at
 
 
 def newest_any(corridor: str) -> tuple[list[FareRecord], dict[str, str]]:

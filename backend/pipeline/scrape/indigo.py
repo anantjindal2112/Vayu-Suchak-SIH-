@@ -1,24 +1,31 @@
 """
-IndiGo (goindigo.in) adapter — RECON PARTIAL.
+IndiGo (goindigo.in) adapter — parser kept, LIVE SCRAPING DISABLED (robots.txt).
 
-Recon (2026-09): the homepage loads fine headless (no bot wall), but IndiGo runs
-a Navitaire/NSK booking engine with a multi-step SPA — there is no working
-deep-link to a results page. You must drive the form: set origin/destination on
-the homepage widget, submit, land on `/booking/flight-select`, then the fare
-availability arrives as a JSON POST (look for `Availability/Search` or
-`trip/search` in the trace).
+Recon (2026-09, DEL->BOM HAR): IndiGo's SPA loads fares from its own JSON API,
+`POST https://api-prod-flight-skyplus6e.goindigo.in/v2/flight/search`, with a
+per-session `user_key` token minted behind Akamai Bot Manager on the booking
+pages. Response shape:
 
-Next step: implement `parse_dom` to fill and submit the homepage form
-(Playwright `fill` / `click`), wait for the availability page, and either
-intercept that POST (wire `xhr_hints` + `parse_xhr`) or read the rendered
-`.fare-card` list.
+    data.trips[0].journeysAvailable[]
+      .stops, .flightType
+      .designator {origin, destination, departure, arrival}
+      .segments[0].identifier {identifier: "353", carrierCode: "6E"}
+      .passengerFares[] {FareClass: "Economy"|"Business", totalFareAmount}
 
-Until then the pool serves IndiGo from cache. IndiGo fares also show up via the
-Cleartrip and Google Flights adapters, so IndiGo carrier prices are still in the
-index.
+BUT `www.goindigo.in/robots.txt` has `Disallow: /book/*` and `Disallow:
+/search.html` — the results flow. We honour that: `ROBOTS_DISALLOWED = True`
+keeps the pool from scraping IndiGo live; it is served from cache /
+Travelpayouts, and IndiGo *carrier* fares still enter the index via the
+Cleartrip and Google Flights adapters (both robots-permitted, both list 6E
+flights). `parse_search_response` below is retained and unit-tested so the
+adapter is ready if MoSPI formalises access — flip the flag only with
+permission.
 """
 
 from __future__ import annotations
+
+from datetime import date
+from typing import Any
 
 from pipeline.scrape._stub import StubAdapter
 
@@ -26,8 +33,54 @@ from pipeline.scrape._stub import StubAdapter
 class IndiGoAdapter(StubAdapter):
     name = "indigo"
     base_domain = "www.goindigo.in"
-    results_ready_selector = ".fare-card, [class*='availability'], [class*='flight-select']"
-    search_url_template = "https://www.goindigo.in/"  # form-driven; no deep link
+    search_url_template = "https://www.goindigo.in/book/flight-select.html"
     date_fmt = "%Y-%m-%d"
-    xhr_hints = ("availability/search", "trip/search", "getavailability", "nsk/v")
-    RECON_PENDING = True
+    xhr_hints = ("/v2/flight/search",)
+    ROBOTS_DISALLOWED = True  # /book/* and /search.html are Disallow-ed
+
+    def parse_xhr(self, payload: Any, corridor: str, day: date) -> list[dict]:
+        return parse_search_response(payload, corridor, day)
+
+
+# --------------------------------------------------------------------------
+#  pure parser — unit-tested against a captured payload
+# --------------------------------------------------------------------------
+def parse_search_response(payload: Any, corridor: str, day: date) -> list[dict]:
+    if not isinstance(payload, dict):
+        return []
+    data = payload.get("data") or {}
+    trips = data.get("trips") or []
+    if not trips:
+        return []
+
+    o_want, d_want = corridor.upper().split("-")
+    rows: list[dict] = []
+    for journey in trips[0].get("journeysAvailable") or []:
+        desg = journey.get("designator") or {}
+        if desg.get("origin") != o_want or desg.get("destination") != d_want:
+            continue  # drop alternate airports (DXN Noida, HDO Hindon, ...)
+
+        econ = [
+            pf.get("totalFareAmount")
+            for pf in journey.get("passengerFares") or []
+            if pf.get("FareClass") == "Economy" and pf.get("totalFareAmount")
+        ]
+        if not econ:
+            continue
+
+        seg0 = (journey.get("segments") or [{}])[0]
+        ident = seg0.get("identifier") or {}
+        carrier = ident.get("carrierCode") or "6E"
+        num = ident.get("identifier")
+        rows.append(
+            {
+                "route": corridor,
+                "airline": carrier,
+                "flight_no": f"{carrier}-{num}" if num else None,
+                "price": min(econ),
+                "departure_ts": desg.get("departure") or day.isoformat(),
+                "stops": journey.get("stops"),
+                "source": "indigo",
+            }
+        )
+    return rows

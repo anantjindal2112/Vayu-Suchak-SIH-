@@ -11,13 +11,51 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timezone
 from typing import Any, Iterable
+
+from pipeline.apw import advance_purchase_days, apw_bucket
 
 ROUTE_RE = re.compile(r"^[A-Z]{3}-[A-Z]{3}$")
 
 # where a record came from — tagged on every row and every run
 INGESTION_SOURCES = ("live_scrape", "travelpayouts", "cache", "imported_csv")
+
+# canonical cabin classes — every adapter's raw label maps to one of these
+FARE_CLASSES = ("economy", "premium_economy", "business", "first")
+
+# carrier labels vary by source ("Air India" from Google Flights, "AI" from the
+# airline API) — collapse to the IATA code so dedupe + per-carrier index agree.
+_CARRIER_ALIASES = {
+    "indigo": "6E", "6e": "6E",
+    "air india express": "IX", "airindia express": "IX", "aix": "IX", "ix": "IX",
+    "air india": "AI", "airindia": "AI", "ai": "AI",
+    "akasa air": "QP", "akasa": "QP", "qp": "QP",
+    "spicejet": "SG", "spice jet": "SG", "sg": "SG",
+    "vistara": "UK", "uk": "UK",
+    "alliance air": "9I", "9i": "9I",
+    "star air": "S5", "s5": "S5",
+}
+
+
+def _norm_carrier(raw: Any) -> str:
+    s = str(raw or "").strip()
+    return _CARRIER_ALIASES.get(s.lower(), s.upper()[:3] or "NA")
+
+
+def _norm_fare_class(raw: Any) -> str:
+    s = str(raw or "").strip().lower().replace("-", " ").replace("_", " ")
+    if not s or s in {"eco", "economy", "y", "coach", "main"}:
+        return "economy"
+    if "premium" in s and ("eco" in s or "economy" in s):
+        return "premium_economy"
+    if s in {"ecopremium", "premium"}:
+        return "premium_economy"
+    if "business" in s or s in {"biz", "c", "j"}:
+        return "business"
+    if "first" in s or s == "f":
+        return "first"
+    return "economy"
 
 
 @dataclass(slots=True)
@@ -35,6 +73,18 @@ class FareRecord:
     duration_minutes: int | None = None
     stops: int | None = None
     ingestion_source: str | None = None       # one of INGESTION_SOURCES
+
+    # collection metadata + fare decomposition (feature list §01, §07) ------
+    collected_at: str | None = None           # ISO ts — when this quote was captured
+    source_type: str | None = None            # airline | ota | api | cache
+    fare_class: str = "economy"               # one of FARE_CLASSES
+    advance_purchase_days: int | None = None  # departure_date − collected_date
+    apw_bucket: str | None = None             # "T+1" | "T+7" | "T+15" | "T+30" | "T+45"
+    base_fare: float | None = None            # fare before tax + statutory fees
+    taxes: float | None = None                # GST + other taxes
+    udf: float | None = None                  # user-development fee (airport)
+    convenience_fee: float | None = None      # OTA / payment convenience charge
+    is_sold_out: int = 0                      # 1 = flight shown but no seats / fare
 
     # stage annotations (set in place, never dropped) ----------------------
     is_festival_season: int = 0
@@ -76,12 +126,31 @@ def _normalise_ts(value: Any) -> str:
         return s  # leave as-is; downstream festival flag parses defensively
 
 
-def normalise(raw: dict[str, Any], *, ingestion_source: str | None = None) -> FareRecord:
+def _to_day(ts: str) -> date | None:
+    try:
+        return datetime.fromisoformat(str(ts)).date()
+    except ValueError:
+        try:
+            return datetime.strptime(str(ts)[:10], "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+
+def normalise(
+    raw: dict[str, Any],
+    *,
+    ingestion_source: str | None = None,
+    collected_at: str | None = None,
+) -> FareRecord:
     """
     Coerce one loosely-shaped dict into a FareRecord.
 
     Required keys (any casing / synonyms handled): route, price, airline,
     departure_ts | departure | date. Everything else is best-effort.
+
+    `collected_at` is when the quote was captured (ISO). Defaults to now.
+    Used to derive the advance-purchase window; pass the original scrape time
+    when re-normalising cached rows.
     """
     g = {k.lower().strip(): v for k, v in raw.items()}
 
@@ -89,7 +158,7 @@ def normalise(raw: dict[str, Any], *, ingestion_source: str | None = None) -> Fa
     if not ROUTE_RE.match(route):
         raise ContractError(f"bad route {route!r} (want e.g. DEL-BOM)")
 
-    airline = str(g.get("airline") or g.get("carrier") or "").strip()
+    airline = _norm_carrier(g.get("airline") or g.get("carrier") or "")
     flight_number = g.get("flight_number") or g.get("flight_no") or g.get("flightnum")
     ts = g.get("departure_ts") or g.get("departure") or g.get("dep_ts") or g.get("date")
     if ts is None:
@@ -104,6 +173,20 @@ def normalise(raw: dict[str, Any], *, ingestion_source: str | None = None) -> Fa
         or (f"{airline}-{flight_number}-{date_tag}" if flight_number else f"{airline}-{int(price)}-{date_tag}")
     )
 
+    collected = collected_at or datetime.now(timezone.utc).isoformat()
+    dep_day, coll_day = _to_day(dep_iso), _to_day(collected)
+    apd = advance_purchase_days(dep_day, coll_day) if dep_day and coll_day else None
+
+    def _num(*keys: str) -> float | None:
+        for k in keys:
+            v = g.get(k)
+            if v not in (None, ""):
+                try:
+                    return float(str(v).replace("₹", "").replace(",", ""))
+                except ValueError:
+                    return None
+        return None
+
     return FareRecord(
         flight_id=flight_id,
         route=route,
@@ -116,6 +199,16 @@ def normalise(raw: dict[str, Any], *, ingestion_source: str | None = None) -> Fa
         duration_minutes=_maybe_int(g.get("duration_minutes")),
         stops=_maybe_int(g.get("stops") if g.get("stops") is not None else g.get("stops_count")),
         ingestion_source=ingestion_source,
+        collected_at=collected,
+        source_type=(str(g["source_type"]) if g.get("source_type") else None),
+        fare_class=_norm_fare_class(g.get("fare_class") or g.get("cabin") or g.get("class")),
+        advance_purchase_days=apd,
+        apw_bucket=apw_bucket(apd) if apd is not None else None,
+        base_fare=_num("base_fare", "base", "base_amount", "bf"),
+        taxes=_num("taxes", "tax", "tax_amount", "total_tax"),
+        udf=_num("udf", "user_development_fee"),
+        convenience_fee=_num("convenience_fee", "convenience", "conv_fee"),
+        is_sold_out=1 if g.get("is_sold_out") or g.get("sold_out") else 0,
     )
 
 

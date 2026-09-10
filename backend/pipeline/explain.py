@@ -63,10 +63,12 @@ def annotate(run: dict[str, Any], prev_run: dict[str, Any] | None = None) -> Ann
 
     # --- source degradation ---
     degraded = _get(run, "sources_degraded", default=0) or 0
-    fallbacks = _get(run, "fallback_sources", default=[]) or []
+    names = _get(run, "degraded_sources", "fallback_sources", default=[]) or []
     if degraded:
-        detail = ", ".join(fallbacks) if fallbacks else f"{degraded} source(s)"
-        drivers.append(f"{degraded} source(s) degraded ({detail})")
+        drivers.append(
+            f"{degraded} source(s) degraded"
+            + (f" ({', '.join(names)})" if names else "")
+        )
 
     # --- imputation share ---
     imputed = int(_get(run, "imputed_route_days", default=0) or 0)

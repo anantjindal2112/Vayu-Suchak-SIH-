@@ -15,7 +15,7 @@ cache holds with `ingestion_source="cache"` and `degraded=True`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Literal
 
 from pipeline.contract import FareRecord, dedupe
@@ -52,19 +52,60 @@ class IngestResult:
         }
 
 
-async def fetch_fares(corridor: str, days: list[date], *, mode: Mode = "auto") -> IngestResult:
+def _dep_date(ts: str | None) -> date | None:
+    """Departure calendar date from an ISO timestamp; None if unparseable."""
+    if not ts:
+        return None
+    try:
+        return datetime.fromisoformat(ts).date()
+    except ValueError:
+        try:
+            return datetime.strptime(str(ts)[:10], "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+
+def _within_window(
+    records: list[FareRecord], start: date, end: date
+) -> tuple[list[FareRecord], int]:
+    """
+    Keep only fares that depart inside [start, end]. Records with no parseable
+    departure date are kept (conservative) rather than silently dropped.
+    -> (kept, dropped_count)
+    """
+    kept: list[FareRecord] = []
+    dropped = 0
+    for r in records:
+        d = _dep_date(r.departure_ts)
+        if d is None or start <= d <= end:
+            kept.append(r)
+        else:
+            dropped += 1
+    return kept, dropped
+
+
+async def fetch_fares(
+    corridor: str, start: date, end: date, *, mode: Mode = "auto"
+) -> IngestResult:
     corridor = corridor.upper()
+    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
     notes: list[str] = []
     tiers: list[str] = []
 
     # ---- Tier 2 only -------------------------------------------------------
     if mode == "cache":
         recs, stamps = cache.newest_any(corridor)
+        held = len(recs)
+        recs, _ = _within_window(recs, start, end)
         return IngestResult(
             records=recs,
             ingestion_source="cache",
             tiers_used=["cache"],
-            notes=[f"cache-only mode · sources {sorted(stamps)}"],
+            notes=[
+                f"cache-only mode · sources {sorted(stamps)}",
+                f"window {start.isoformat()}..{end.isoformat()} · "
+                f"{len(recs)}/{held} cached fares depart in range",
+            ],
             degraded=not recs,
         )
 
@@ -97,6 +138,15 @@ async def fetch_fares(corridor: str, days: list[date], *, mode: Mode = "auto") -
         records = cached
         tiers.append("cache")
         notes.append(f"fell through to cache · sources {sorted(stamps)}")
+
+    # ---- date window: keep only fares that depart in [start, end] -----
+    before = len(records)
+    records, out_of_window = _within_window(records, start, end)
+    if out_of_window:
+        notes.append(
+            f"window {start.isoformat()}..{end.isoformat()} · "
+            f"{len(records)}/{before} fares depart in range"
+        )
 
     records, dropped = dedupe(records)
     if dropped:

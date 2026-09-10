@@ -35,7 +35,7 @@ async def test_full_pipeline_streams_and_persists(seeded, monkeypatch):
 
     monkeypatch.setattr(ingest, "scrape_pool", cache_only_pool)
 
-    params = AuditParams(corridor="DEL-BOM", start=date(2026, 11, 6), end=date(2026, 11, 10), k_factor=1.5)
+    params = AuditParams(corridor="DEL-BOM", start=date(2026, 11, 1), end=date(2026, 11, 30), k_factor=1.5)
 
     stages, final = [], None
     async for line in run_audit(params):
