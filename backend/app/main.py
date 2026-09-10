@@ -88,13 +88,13 @@ def apix(scope: str = "overall", freq: str = "daily", k: float | None = None,
     """The Airfare Price Index time-series for the NSO / RBI to consume.
     scope: overall | route:DEL-BOM | carrier:6E | window:T+7   ·   freq: daily|weekly|monthly
     k: Tukey-fence multiplier for the IQR purifier (default from config); pass it
-    to recompute live off the stored quotes (the dashboard k-slider)."""
+    to recompute live off the stored quotes (the dashboard k-slider).
+
+    Always computed live from `fare_quotes` against the frozen 2022 base so it
+    can never disagree with /api/apix/latest (the stored `index_values` cache
+    is written by the daily collector and used only for history beyond the
+    quote-retention window)."""
     from pipeline.index_engine import series
-    if k is None:
-        from pipeline.quotes import fetch_index_series
-        rows = fetch_index_series(scope=scope, period_type=freq, limit=min(limit, 2000))
-        if rows:
-            return rows
     return [p.to_row() for p in series(freq, scope, k_factor=k) if p.n_quotes]
 
 
@@ -203,12 +203,21 @@ async def import_csv(file: UploadFile = File(...), k_factor: float | None = None
         "badge": "imported csv",
         "sanitize_report": sreport.to_dict(),
         "rejected_sample": rejected[:10],
-        "index": idx.to_dict(),
+        # flat fields so the dashboard can drive its choreography the same way
+        # it does off the /api/execute-audit SSE 'done' frame
+        "index": idx.index,
+        "index_ex_festival": idx.index_ex_festival,
+        "festival_component": idx.festival_component,
+        "festival_flagged": fcount,
+        "routes_matched": idx.routes_matched,
+        "records_ingested": len(records),
+        "anomalies": iqr_res.excluded_total,
+        "excluded_low": iqr_res.excluded_low,
+        "excluded_high": iqr_res.excluded_high,
+        "fences": iqr_res.fences.to_dict(),
+        "clean_prices": [r.price for r in iqr_res.clean],
+        "anomaly_prices": [r.price for r in iqr_res.anomalies],
+        "index_detail": idx.to_dict(),
         "festival": {"flagged": fcount, "breakdown": breakdown},
-        "iqr": {
-            "fences": iqr_res.fences.to_dict(),
-            "excluded": iqr_res.excluded_total,
-            "anomalies": [r.to_dict() for r in iqr_res.anomalies],
-        },
         "db_target": row["db_target"],
     }
