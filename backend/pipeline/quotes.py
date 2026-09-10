@@ -304,29 +304,61 @@ def fetch_quotes(
         conn.close()
 
 
-def quote_stats() -> dict[str, Any]:
-    """Headline counts for the collection-status panel."""
-    path = settings.sqlite_path
+def _read(sql: str, params: dict | None = None) -> list[dict[str, Any]]:
+    """Run a read query against Postgres if reachable, else SQLite, else []."""
+    params = params or {}
     engine = _pg_engine()
-    row: dict[str, Any] = {"total": 0, "routes": 0, "carriers": 0, "latest": None}
-    sql = (
-        "SELECT COUNT(*) total, COUNT(DISTINCT route) routes, "
-        "COUNT(DISTINCT carrier) carriers, MAX(collected_date) latest FROM fare_quotes"
-    )
     if engine is not None:
         try:
             from sqlalchemy import text
             with engine.connect() as conn:
-                r = conn.execute(text(sql)).mappings().first()
-                return dict(r) if r else row
+                return [dict(r) for r in conn.execute(text(sql), params).mappings().all()]
         except Exception:  # noqa: BLE001
             pass
+    path = settings.sqlite_path
     if not path.exists():
-        return row
+        return []
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     try:
-        r = conn.execute(sql).fetchone()
-        return dict(r) if r else row
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+    except sqlite3.Error:
+        return []
     finally:
         conn.close()
+
+
+def quote_stats() -> dict[str, Any]:
+    rows = _read(
+        "SELECT COUNT(*) total, COUNT(DISTINCT route) routes, "
+        "COUNT(DISTINCT carrier) carriers, MAX(collected_date) latest, "
+        "COUNT(DISTINCT collected_date) days FROM fare_quotes"
+    )
+    return rows[0] if rows else {"total": 0, "routes": 0, "carriers": 0, "latest": None, "days": 0}
+
+
+def collector_status() -> dict[str, Any]:
+    """Everything the dashboard's collection-health panel needs."""
+    stats = quote_stats()
+    d = stats.get("latest") or ""
+    by = lambda col: _read(
+        f"SELECT {col} k, COUNT(*) n FROM fare_quotes WHERE collected_date = :d "
+        f"AND {col} IS NOT NULL GROUP BY {col} ORDER BY n DESC", {"d": d})
+    sold = _read("SELECT COUNT(*) n FROM fare_quotes WHERE collected_date = :d AND is_sold_out = 1", {"d": d})
+    runs = _read(
+        "SELECT run_id, started_at, finished_at, trigger, routes_count, "
+        "quotes_written, status FROM collection_runs ORDER BY started_at DESC LIMIT 10")
+    days = _read("SELECT DISTINCT collected_date x FROM fare_quotes ORDER BY x")
+    return {
+        "total_quotes": stats["total"], "routes": stats["routes"], "carriers": stats["carriers"],
+        "collection_days": [r["x"] for r in days],
+        "days_toward_backtest": min(len(days), 30),
+        "latest_date": stats.get("latest"),
+        "latest": {
+            "by_source": {r["k"]: r["n"] for r in by("source")},
+            "by_carrier": {r["k"]: r["n"] for r in by("carrier")},
+            "by_window": {r["k"]: r["n"] for r in by("apw_bucket")},
+            "sold_out": sold[0]["n"] if sold else 0,
+        },
+        "recent_runs": runs,
+    }

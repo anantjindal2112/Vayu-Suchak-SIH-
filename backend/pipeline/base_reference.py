@@ -1,153 +1,95 @@
 """
-Base reference for the real-time index — pipeline/base_reference.py
+Base reference for the index — pipeline/base_reference.py
 
-The APIx is a Laspeyres index:  Index = Sum(Pt.Q0) / Sum(P0.Q0) x 100
+The APIx is a weighted Laspeyres index:  Index = Σ(Pt·Q0) / Σ(P0·Q0) × 100
 
-  Q0  fixed weights = DGCA passengers per city-pair  (data/route_basket.json,
-      built by scripts/build_basket.py)
-  P0  base prices  = the mean fare COLLECTED in the base month, per
-      (route, advance-purchase window). Derived from the fare_quotes DB, not a
-      frozen file — so it works for any route we collect, and the index reads
-      ~100 in the base month by construction.
+  P0  base-year fare per route      ← data/base_year_reference.json  (2022,
+      Kaggle median economy fare — frozen, feature 6.2 / 10.3)
+  Q0  base-year passenger weight    ← same file (DGCA 2022 city-pair pax)
 
-Until the base month has `index_base_min_days` of collection, P0 is *provisional*
-(mean of everything collected so far) and the result is flagged accordingly.
+Both weights are fixed at the base period, so the index isolates pure price
+change. The `/api/execute-audit` live scrape and the daily-collected time-series
+use the SAME base, so they read as one consistent index.
+
+Routes are the intersection of base_year_reference.json and whatever has been
+collected — currently the 16 metro pairs (32 directed routes). Routes we
+collect but have no 2022 P0 for are shown on the map / coverage panels but are
+not in the headline index.
 """
 
 from __future__ import annotations
 
 import json
-import sqlite3
 from dataclasses import dataclass, field
 from functools import lru_cache
 
 from config import settings
 
-_BASKET = settings.path("data/route_basket.json")
+_REF = settings.base_reference
 
 
 @lru_cache(maxsize=1)
-def _basket() -> dict:
-    if _BASKET.exists():
-        return json.loads(_BASKET.read_text())
-    return {"routes": [], "q0": {}, "base_dgca_year": None}
+def _ref() -> dict:
+    try:
+        data = json.loads(_REF.read_text())
+    except (OSError, ValueError):
+        return {"base_period": "2022", "routes": {}}
+    if "routes" not in data:                       # bare {route: {P0, Q0}}
+        return {"base_period": "unknown", "routes": data}
+    return data
 
 
+def base_period() -> str:
+    return str(_ref().get("base_period", "2022"))
+
+
+def indexed_routes() -> list[str]:
+    """Routes that have a base-year P0 + Q0 — the index basket."""
+    return sorted(_ref().get("routes", {}).keys())
+
+
+# collector uses the same basket, so every collected route is in the index
 def basket_routes() -> list[str]:
-    return list(_basket().get("routes") or [])
+    return indexed_routes()
 
 
 def q0(route: str) -> float | None:
-    return (_basket().get("q0") or {}).get(route)
+    r = _ref().get("routes", {}).get(route)
+    return r["Q0"] if r else None
 
 
 def q0_table() -> dict[str, float]:
-    return dict(_basket().get("q0") or {})
+    return {k: v["Q0"] for k, v in _ref().get("routes", {}).items() if v.get("Q0")}
+
+
+def p0_table() -> dict[str, float]:
+    return {k: v["P0"] for k, v in _ref().get("routes", {}).items() if v.get("P0")}
 
 
 # --------------------------------------------------------------------------
-#  base month + P0, from the fare-quote DB
+#  BaseP0 — kept as a struct so pipeline/index_engine.py is unchanged
 # --------------------------------------------------------------------------
-def _conn() -> sqlite3.Connection | None:
-    p = settings.sqlite_path
-    if not p.exists():
-        return None
-    c = sqlite3.connect(p)
-    c.row_factory = sqlite3.Row
-    return c
-
-
-def base_month() -> str | None:
-    """Configured base month, else the earliest month that has collected fares."""
-    if settings.index_base_month:
-        return settings.index_base_month
-    c = _conn()
-    if c is None:
-        return None
-    try:
-        row = c.execute("SELECT MIN(collected_date) m FROM fare_quotes").fetchone()
-        return row["m"][:7] if row and row["m"] else None
-    finally:
-        c.close()
-
-
 @dataclass
 class BaseP0:
     month: str | None
     by_route_window: dict[tuple[str, str], float] = field(default_factory=dict)
     by_route: dict[str, float] = field(default_factory=dict)
-    provisional: bool = True
+    provisional: bool = False
     collection_days: int = 0
     n_quotes: int = 0
 
     def p0(self, route: str, window: str | None = None) -> float | None:
-        if window and (route, window) in self.by_route_window:
-            return self.by_route_window[(route, window)]
-        return self.by_route.get(route)
+        return self.by_route.get(route)   # 2022 P0 is per route, not per window
 
 
 def build_p0(aggregator: str | None = None, k_factor: float | None = None) -> BaseP0:
-    """
-    Base fare per (route, window) and per route — the mean/median of the
-    IQR-purified base-month quotes. Fences are computed per (route, window) so
-    booking-window spread is never treated as an outlier, matching the way the
-    index engine filters Pt.
-    """
-    from pipeline.iqr import filter_prices
+    """The frozen 2022 base — a static lookup, not computed from the DB."""
+    return BaseP0(month=base_period(), by_route=p0_table(), provisional=False)
 
-    agg = aggregator or settings.index_aggregator
-    k = k_factor if k_factor and k_factor > 0 else settings.k_factor_default
-    month = base_month()
-    res = BaseP0(month=month)
-    c = _conn()
-    if c is None or month is None:
-        return res
-    try:
-        days = [r["d"] for r in c.execute(
-            "SELECT DISTINCT collected_date d FROM fare_quotes WHERE collected_date LIKE ?",
-            (month + "%",),
-        ).fetchall()]
-        res.collection_days = len(days)
-        res.provisional = res.collection_days < settings.index_base_min_days
 
-        # provisional -> use everything so far; final -> only the base month
-        where = "WHERE is_sold_out = 0" if res.provisional else \
-                "WHERE is_sold_out = 0 AND collected_date LIKE :m"
-        params = {} if res.provisional else {"m": month + "%"}
-        rows = c.execute(
-            f"SELECT route, apw_bucket, total_fare, fare_class FROM fare_quotes {where}",
-            params,
-        ).fetchall()
-    finally:
-        c.close()
-
-    econ = [r for r in rows if (r["fare_class"] or "economy") == "economy" and r["total_fare"]]
-    res.n_quotes = len(econ)
-
-    def _agg(vals: list[float]) -> float:
-        vals = sorted(vals)
-        n = len(vals)
-        if agg == "mean":
-            return sum(vals) / n
-        return vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2
-
-    # group by (route, window), IQR-purify each group, then aggregate
-    groups: dict[tuple[str, str], list[float]] = {}
-    for r in econ:
-        groups.setdefault((r["route"], r["apw_bucket"] or "?"), []).append(r["total_fare"])
-
-    rw: dict[tuple[str, str], list[float]] = {}
-    r_: dict[str, list[float]] = {}
-    for (route, win), prices in groups.items():
-        clean, _, _, _ = filter_prices(prices, k)
-        clean = clean or prices        # never drop a whole group
-        r_.setdefault(route, []).extend(clean)
-        if win != "?":
-            rw[(route, win)] = clean
-    res.by_route = {k_: round(_agg(v), 2) for k_, v in r_.items() if v}
-    res.by_route_window = {k_: round(_agg(v), 2) for k_, v in rw.items() if v}
-    return res
+def base_month() -> str | None:
+    return base_period()
 
 
 def clear_cache() -> None:
-    _basket.cache_clear()
+    _ref.cache_clear()

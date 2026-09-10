@@ -130,6 +130,28 @@ def backtest() -> dict:
     return report()
 
 
+@app.get("/api/routes")
+def routes() -> dict:
+    """The index route basket + base-year P0/Q0 (base_year_reference.json)."""
+    from pipeline.base_reference import base_period, indexed_routes, p0_table, q0_table
+    return {"routes": indexed_routes(), "base_period": base_period(),
+            "p0": p0_table(), "q0": q0_table()}
+
+
+@app.get("/api/collector/status")
+def collector_status() -> dict:
+    from pipeline.quotes import collector_status as _s
+    return _s()
+
+
+@app.get("/api/quotes")
+def quotes(route: str | None = None, carrier: str | None = None,
+           apw: str | None = None, date: str | None = None, limit: int = 800) -> list[dict]:
+    from pipeline.quotes import fetch_quotes
+    return fetch_quotes(route=route, carrier=carrier, apw_bucket=apw,
+                        collected_from=date, collected_to=date, limit=min(limit, 5000))
+
+
 @app.post("/api/import-csv")
 async def import_csv(file: UploadFile = File(...), k_factor: float | None = None) -> dict:
     """

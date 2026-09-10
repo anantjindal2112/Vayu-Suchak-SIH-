@@ -7,20 +7,20 @@ import pytest
 
 @pytest.fixture
 def index_db(tmp_path, monkeypatch):
+    import json
     from config import settings
     monkeypatch.setattr(settings, "sqlite_fallback_path", str(tmp_path / "ix.sqlite"))
     monkeypatch.setattr(settings, "pg_dsn", "")
-    monkeypatch.setattr(settings, "index_base_month", "")
-    monkeypatch.setattr(settings, "index_base_min_days", 2)
-    # a tiny 2-route basket with known weights
-    basket = tmp_path / "route_basket.json"
-    basket.write_text('{"routes":["DEL-BOM","DEL-BLR"],'
-                      '"q0":{"DEL-BOM":600,"DEL-BLR":400},"base_dgca_year":2025}')
-    monkeypatch.setattr(settings, "data_dir", str(tmp_path))
 
+    # a synthetic 2-route base reference: P0 = 2022 fare, Q0 = passenger weight
+    ref = tmp_path / "base.json"
+    ref.write_text(json.dumps({"base_period": "2022", "routes": {
+        "DEL-BOM": {"P0": 6000, "Q0": 600},
+        "DEL-BLR": {"P0": 5000, "Q0": 400},
+    }}))
     from pipeline import base_reference
+    monkeypatch.setattr(base_reference, "_REF", ref)
     base_reference.clear_cache()
-    monkeypatch.setattr(base_reference, "_BASKET", basket)
 
     def _q(route, price, day, carrier="6E", win="T+7", festival=0):
         from pipeline.contract import normalise

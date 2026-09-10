@@ -34,14 +34,10 @@ from pipeline.quotes import record_collection_run, store_quotes
 
 
 def _basket() -> list[str]:
-    """DGCA-ranked routes from route_basket.json (scripts/build_basket.py),
-    falling back to the config list if the file isn't built yet."""
-    f = settings.path("data/route_basket.json")
-    if f.exists():
-        routes = json.loads(f.read_text()).get("routes") or []
-        if routes:
-            return routes
-    return settings.collection_route_list
+    """The index basket — routes with a 2022 base price in base_year_reference.json
+    (16 metro pairs / 32 directed routes). Every collected route is in the index."""
+    from pipeline.base_reference import basket_routes
+    return basket_routes() or settings.collection_route_list
 
 
 async def _collect_route(
