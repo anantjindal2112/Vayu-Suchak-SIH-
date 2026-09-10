@@ -3216,7 +3216,7 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       `# acquisition,${r.imported ? 'csv extract' : 'playwright scrape pool'}`,
       `# base_period,2022=100`,
       `# generated,${now} IST`,
-      `# note,Prototype export — P0/Q0 are dataset stand-ins; festival component modelled.`,
+      `# note,P0 = Kaggle 2022 median economy fare · Q0 = DGCA 2022 city-pair passenger volume · festival component from holidays.India ±7d.`,
     ];
 
     csvPayload = head.join(',') + '\n' + dataLines.join('\n') + '\n' + metaLines.join('\n') + '\n';
@@ -3970,7 +3970,7 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       <div class="r-foot">
         run ${esc(r.runId)} · reproducible: identical (corridor, window, k, fare set) → identical index · pandas, no random seeds ·
         outliers flagged and stored, never deleted · Postgres primary, SQLite WAL fallback · charts generated in-browser from the run record.
-        <span class="r-flag">Prototype: scrape RTT / queue tiles are representative (throughput = fare count ÷ RTT); single-corridor run; P0/Q0 from the 2022 base-year reference (Kaggle medians + DGCA passenger weights).</span>
+        <span class="r-flag">Prototype scope: one corridor per Execute run (the national index is the Q0-weighted sum across the 16-corridor basket, collected daily). P0/Q0 from the 2022 base-year reference — Kaggle median economy fares + DGCA city-pair passenger volumes.</span>
       </div>
     `;
   }
