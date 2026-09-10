@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     scrape_target_flights: int = Field(default=50, ge=1)
     rate_limit_per_domain_sec: float = Field(default=3.0, ge=0)
     respect_robots_txt: bool = True
+    # an /api/execute-audit run with fewer than this many live fares is topped
+    # up first from Travelpayouts, then from the on-disk cache (each tier tagged
+    # on the record, run marked degraded). 0 disables the top-up.
+    ingest_min_fares: int = Field(default=20, ge=0)
 
     # --- tier-1 fallback: Travelpayouts ---
     travelpayouts_token: str = ""

@@ -46,6 +46,34 @@ async def test_falls_through_to_cache_when_pool_empty(cache_dir, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_cache_tops_up_a_thin_live_result(cache_dir, monkeypatch):
+    """Most scrapers blocked -> a handful of live fares -> cache fills the rest,
+    without discarding the live ones (feature 1.15-1.21)."""
+    from config import settings
+    monkeypatch.setattr(settings, "ingest_min_fares", 20)
+    cache.write("ixigo", "DEL-BOM", [_fake_record(4800 + i * 10, i) for i in range(30)])
+
+    live = [FareRecord(flight_id=f"6E-live-{i}", route="DEL-BOM", price=5200 + i, currency="INR",
+                       departure_ts="2026-11-08T06:15:00+05:30", airline="6E", source="yatra",
+                       ingestion_source="live_scrape") for i in range(4)]
+
+    async def thin_pool(corridor, days):
+        from pipeline.scrape.base import SourceStatus
+        return PoolResult(records=list(live),
+                          statuses=[SourceStatus(source="yatra", status="ok", fares=4),
+                                    SourceStatus(source="airindia", status="blocked")],
+                          duplicates_dropped=0)
+
+    monkeypatch.setattr(ingest, "scrape_pool", thin_pool)
+    from datetime import date
+    res = await ingest.fetch_fares("DEL-BOM", date(2026, 11, 1), date(2026, 11, 30), mode="auto")
+    assert "live_scrape" in res.tiers_used and "cache" in res.tiers_used
+    assert any(r.ingestion_source == "live_scrape" for r in res.records)  # live kept
+    assert any(r.ingestion_source == "cache" for r in res.records)        # cache added
+    assert res.degraded is True
+
+
+@pytest.mark.asyncio
 async def test_cache_only_mode(cache_dir):
     cache.write("indigo", "DEL-BOM", [_fake_record(5000, i) for i in range(12)])
     from datetime import date

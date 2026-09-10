@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Literal
 
+from config import settings
 from pipeline.contract import FareRecord, dedupe
 from pipeline.scrape import cache
 from pipeline.scrape.pool import PoolResult, scrape_pool
@@ -109,6 +110,8 @@ async def fetch_fares(
             degraded=not recs,
         )
 
+    floor = settings.ingest_min_fares
+
     # ---- Tier 0 · live scrape pool --------------------------------------
     pool: PoolResult | None = None
     records: list[FareRecord] = []
@@ -119,11 +122,18 @@ async def fetch_fares(
         pool = await scrape_pool(corridor, sample)
         records = list(pool.records)
         tiers.append("live_scrape")
-        notes.append(f"live: {len(records)} fares from {pool.sources_ok or 'no source'}")
+        blocked = pool.sources_degraded
+        notes.append(
+            f"live: {len(records)} fares from {pool.sources_ok or 'no source'}"
+            + (f" · {len(blocked)} source(s) unavailable ({', '.join(blocked)})" if blocked else "")
+        )
 
-    # ---- Tier 1 · Travelpayouts for the gap ---------------------------
-    degraded_sources = pool.sources_degraded if pool else ["all"]
-    if mode == "auto" and degraded_sources and len(records) < 20:
+    # a thin live result — some sources blocked, or the network is down — is
+    # topped up: Travelpayouts first (fresh, licensed), then the on-disk cache.
+    thin = mode == "auto" and len(records) < floor
+
+    # ---- Tier 1 · Travelpayouts fills the gap ------------------------
+    if thin:
         try:
             tp_records, tp_note = await tp_fetch(corridor, days)
             records.extend(tp_records)
@@ -131,13 +141,21 @@ async def fetch_fares(
             notes.append(tp_note)
         except TravelpayoutsError as exc:
             notes.append(f"travelpayouts skipped: {exc}")
+        records, _ = dedupe(records)
 
-    # ---- Tier 2 · cache backstop --------------------------------------
-    if not records:
+    # ---- Tier 2 · on-disk cache tops up whatever is still missing -----
+    if (mode == "auto" and len(records) < floor) or not records:
         cached, stamps = cache.newest_any(corridor)
-        records = cached
-        tiers.append("cache")
-        notes.append(f"fell through to cache · sources {sorted(stamps)}")
+        if cached:
+            have = {(r.airline, r.flight_number or r.flight_id, r.departure_ts) for r in records}
+            added = [r for r in cached if (r.airline, r.flight_number or r.flight_id, r.departure_ts) not in have]
+            records.extend(added)
+            tiers.append("cache")
+            why = "no live/API fares" if not (pool and pool.sources_ok) else f"live below floor ({floor})"
+            notes.append(
+                f"cache top-up ({why}): +{len(added)} fares · newest snapshot per source "
+                f"{ {s: t[:10] for s, t in stamps.items()} }"
+            )
 
     # ---- date window: keep only fares that depart in [start, end] -----
     before = len(records)
@@ -159,7 +177,7 @@ async def fetch_fares(
         tiers_used=tiers,
         pool=pool,
         notes=notes,
-        degraded=dominant != "live_scrape" or len(records) < 20,
+        degraded=dominant != "live_scrape" or len(records) < floor,
     )
 
 

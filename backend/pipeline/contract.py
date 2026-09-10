@@ -164,7 +164,14 @@ def normalise(
     if ts is None:
         raise ContractError("missing departure timestamp")
 
-    price = _clean_price(g.get("price") if g.get("price") is not None else g.get("fare"))
+    sold_out = 1 if g.get("is_sold_out") or g.get("sold_out") else 0
+    raw_price = g.get("price") if g.get("price") is not None else g.get("fare")
+    if sold_out and (raw_price in (None, "", 0, "0")):
+        # a flight shown with no bookable fare — kept as an availability signal,
+        # priced 0, and filtered out of every index (is_sold_out = 0 guard)
+        price = 0.0
+    else:
+        price = _clean_price(raw_price)
 
     dep_iso = _normalise_ts(ts)
     date_tag = re.sub(r"[^\d]", "", dep_iso[:10]) or "na"
@@ -208,7 +215,7 @@ def normalise(
         taxes=_num("taxes", "tax", "tax_amount", "total_tax"),
         udf=_num("udf", "user_development_fee"),
         convenience_fee=_num("convenience_fee", "convenience", "conv_fee"),
-        is_sold_out=1 if g.get("is_sold_out") or g.get("sold_out") else 0,
+        is_sold_out=sold_out,
     )
 
 

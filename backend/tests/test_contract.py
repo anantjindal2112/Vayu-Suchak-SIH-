@@ -57,3 +57,13 @@ def test_fare_decomposition_fields():
 def test_sold_out_flag():
     assert _n(is_sold_out=True).is_sold_out == 1
     assert _n().is_sold_out == 0
+
+
+def test_sold_out_row_may_have_no_price():
+    r = _n(is_sold_out=True, price=None)
+    assert r.is_sold_out == 1 and r.price == 0.0
+    # a normal row with no price is still a hard error
+    import pytest
+    from pipeline.contract import ContractError
+    with pytest.raises(ContractError):
+        _n(price=None)

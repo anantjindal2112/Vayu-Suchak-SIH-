@@ -95,8 +95,9 @@ def sanitize_rows(rows: list[dict[str, Any]]) -> tuple[list[FareRecord], Sanitiz
             rejected.append({"row": raw, "reason": str(exc)})
             continue
 
-        # invalid-value check
-        if rec.price <= 0 or rec.price > MAX_PRICE:
+        # invalid-value check (a sold-out row is allowed to have price 0 — it's
+        # an availability signal, not a fare, and never reaches the index)
+        if (rec.price <= 0 and not rec.is_sold_out) or rec.price > MAX_PRICE:
             invalid += 1
             rejected.append({"row": raw, "reason": f"price out of range: {rec.price}"})
             continue

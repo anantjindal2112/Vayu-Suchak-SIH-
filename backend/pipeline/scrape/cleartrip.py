@@ -69,13 +69,19 @@ class CleartripAdapter(SourceAdapter):
             first = flights[0]
 
             price = None
+            has_option = False
             for stoid in c.get("subTravelOptionIds") or []:
                 sto = stos.get(stoid) or {}
+                has_option = has_option or bool(sto)
                 cabin = (sto.get("cabinClassSummary") or {}).get("ECONOMY") or {}
                 p = cabin.get("minCabinPrice")
                 if p:
                     price = p if price is None else min(price, p)
-            if not price:
+
+            # a card with itinerary + fare options but no economy price is a
+            # shown-but-unavailable flight — keep it as a sold-out signal
+            sold_out = price is None and has_option
+            if price is None and not sold_out:
                 continue
 
             dep = ((summary.get("firstDeparture") or {}).get("airport") or {}).get("time")
@@ -85,7 +91,8 @@ class CleartripAdapter(SourceAdapter):
                     "route": corridor,
                     "airline": first.get("airlineCode") or "NA",
                     "flight_no": f"{first.get('airlineCode', '')}-{first.get('flightNumber', '')}".strip("-"),
-                    "price": price,
+                    "price": price or 0,
+                    "is_sold_out": 1 if sold_out else 0,
                     "departure_ts": dep or day.isoformat(),
                     "duration_minutes": int(dur.get("hh", 0)) * 60 + int(dur.get("mm", 0)) or None,
                     "stops": summary.get("stops"),
