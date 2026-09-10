@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     # routes collected concurrently (API sources benefit; per-domain rate limits
     # still serialise same-host calls)
     collection_concurrency: int = Field(default=3, ge=1, le=8)
+    # a route with fewer than this many live fares is topped up from Travelpayouts
+    collection_tp_floor: int = Field(default=15, ge=0)
     # week-1 basket: the highest-traffic city pairs, both directions. Widen to
     # the full DGCA-ranked basket once recent DGCA passenger data is loaded.
     collection_routes: str = (

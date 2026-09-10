@@ -28,6 +28,8 @@ from pipeline.apw import target_departure_dates
 from pipeline.geo import is_domestic_carrier
 from pipeline.scrape import cache as cache_mod
 from pipeline.scrape.pool import scrape_pool
+from pipeline.scrape.travelpayouts import TravelpayoutsError
+from pipeline.scrape.travelpayouts import fetch as tp_fetch
 from pipeline.quotes import record_collection_run, store_quotes
 
 
@@ -55,6 +57,15 @@ async def _collect_route(
         recs = list(pool.records)
         summary = {s.source: {"status": s.status, "fares": s.fares,
                               "latency_ms": s.latency_ms} for s in pool.statuses}
+
+        # tier-1 fallback: a thin route -> top it up from Travelpayouts (feature 1.15)
+        if settings.travelpayouts_enabled and len(recs) < settings.collection_tp_floor:
+            try:
+                tp_recs, tp_note = await tp_fetch(route, days)
+                recs.extend(tp_recs)
+                summary["travelpayouts"] = {"status": "ok", "fares": len(tp_recs)}
+            except TravelpayoutsError as exc:
+                summary["travelpayouts"] = {"status": "error", "fares": 0, "detail": str(exc)}
 
     # domestic airfare index — drop foreign-carrier routings Google Flights mixes in
     recs = [r for r in recs if is_domestic_carrier(r.airline)]
