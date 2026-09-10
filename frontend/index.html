@@ -782,11 +782,14 @@
   .srow .sdot{ width:8px; height:8px; border-radius:50%; background:var(--text-dim); }
   .srow.live  .sdot{ background:var(--green); animation:dotPulse 1.6s ease-in-out infinite; }
   .srow.slow  .sdot{ background:var(--amber); }
+  .srow.zero  .sdot{ background:var(--amber); }
+  .srow.cache .sdot{ background:var(--text-dim); }
   .srow.block .sdot{ background:var(--red); }
   .srow.block .sname{ color:var(--red); }
   .srow .stag{ font-size:8.5px; padding:0 5px; border-radius:20px; border:1px solid var(--border); }
   .srow.live  .stag{ color:var(--green); border-color:rgba(63,185,80,.3); }
   .srow.slow  .stag{ color:var(--amber); border-color:rgba(210,153,34,.3); }
+  .srow.zero  .stag{ color:var(--amber); border-color:rgba(210,153,34,.3); }
   .srow.block .stag{ color:var(--red);   border-color:rgba(248,81,73,.3); }
   @media (prefers-reduced-motion: reduce){ .srow.live .sdot{ animation:none; } }
 
@@ -1146,14 +1149,16 @@
             <div class="pnode idle"><span class="conn"><i></i><b></b></span><div class="marker"><span class="num">4</span><svg viewBox="0 0 32 32"><path class="chk" d="M9 17l5 5 9-11"/></svg></div><div><div class="p-label">LASPEYRES</div><div class="p-sub">idle</div></div></div>
             <div class="pnode idle"><span class="conn"><i></i><b></b></span><div class="marker"><span class="num">5</span><svg viewBox="0 0 32 32"><path class="chk" d="M9 17l5 5 9-11"/></svg></div><div><div class="p-label">DB</div><div class="p-sub">idle</div></div></div>
           </div>
-          <div class="eyebrow" style="border-top:1px solid var(--border);border-bottom:none;margin-top:6px;">Scrape Sources <span class="chip" id="srcChip">6 targets</span></div>
+          <div class="eyebrow" style="border-top:1px solid var(--border);border-bottom:none;margin-top:6px;">Scrape Sources <span class="chip" id="srcChip">8 targets</span></div>
           <div class="scrape-mon" id="scrapeMon">
-            <div class="srow" data-src="makemytrip"><span class="sdot"></span><span class="sname">MakeMyTrip</span><span class="slat">—</span><span class="stag">idle</span></div>
-            <div class="srow" data-src="ixigo"><span class="sdot"></span><span class="sname">Ixigo</span><span class="slat">—</span><span class="stag">idle</span></div>
             <div class="srow" data-src="cleartrip"><span class="sdot"></span><span class="sname">Cleartrip</span><span class="slat">—</span><span class="stag">idle</span></div>
-            <div class="srow" data-src="indigo"><span class="sdot"></span><span class="sname">IndiGo</span><span class="slat">—</span><span class="stag">idle</span></div>
-            <div class="srow" data-src="airindia"><span class="sdot"></span><span class="sname">Air India</span><span class="slat">—</span><span class="stag">idle</span></div>
             <div class="srow" data-src="gflights"><span class="sdot"></span><span class="sname">Google Flights</span><span class="slat">—</span><span class="stag">idle</span></div>
+            <div class="srow" data-src="yatra"><span class="sdot"></span><span class="sname">Yatra</span><span class="slat">—</span><span class="stag">idle</span></div>
+            <div class="srow" data-src="airindia"><span class="sdot"></span><span class="sname">Air India</span><span class="slat">—</span><span class="stag">idle</span></div>
+            <div class="srow" data-src="akasa"><span class="sdot"></span><span class="sname">Akasa Air</span><span class="slat">—</span><span class="stag">idle</span></div>
+            <div class="srow" data-src="indigo"><span class="sdot"></span><span class="sname">IndiGo</span><span class="slat">—</span><span class="stag">idle</span></div>
+            <div class="srow" data-src="ixigo"><span class="sdot"></span><span class="sname">Ixigo</span><span class="slat">—</span><span class="stag">idle</span></div>
+            <div class="srow" data-src="makemytrip"><span class="sdot"></span><span class="sname">MakeMyTrip</span><span class="slat">—</span><span class="stag">idle</span></div>
           </div>
         </div>
       </section>
@@ -1371,7 +1376,7 @@
     <h4>Festival adjustment</h4>
     <p>Fares within ±7 days of a gazetted festival (via the <code>holidays.India()</code> dataset) are tagged; the ex-festival index re-computes with them removed so seasonal spikes don't leak into the trend.</p>
     <h4>Acquisition</h4>
-    <p>Automated headless-browser scraping of airline + OTA portals (Playwright), XHR-response interception, and a vision-LLM self-healing extractor. See engineering deep-dive §2A. The <b>Import CSV</b> button loads a pre-scraped fare extract for the selected route in place of a live scrape.</p>
+    <p>Headless-browser scraping (Playwright) with XHR-response interception, plus direct JSON APIs for Air India, Akasa and the Yatra meta-feed. robots.txt is checked fail-closed and cached 24h: IndiGo and Ixigo Disallow fare-search paths, so those routes are covered via Yatra + Cleartrip + Google Flights. Fallback chain: live scrape → Travelpayouts API → on-disk cache, every quote tagged with its <code>ingestion_source</code>. The <b>Import CSV</b> button runs a pre-scraped fare extract through the same pipeline (POST /api/import-csv) instead of a live scrape.</p>
   </div>
 </aside>
 
@@ -1768,6 +1773,8 @@ document.getElementById('devToggle').addEventListener('click', () => {
     const was = n.classList.contains('done') ? 'done' : n.classList.contains('active') ? 'active' : 'idle';
     n.classList.remove('idle', 'active', 'done');
     n.classList.add(s);
+    const nt = document.querySelector('.status-strip [data-tile="nodes"]');
+    if (nt) nt.textContent = String([...nodes].filter((x) => x.classList.contains('done')).length);
     const m = n.querySelector('.marker');
     const num = n.querySelector('.num');
     if (num) num.textContent = String(i + 1);
@@ -1850,8 +1857,11 @@ document.getElementById('devToggle').addEventListener('click', () => {
   async function runAudit() {
     if (busy) return;
     const s = VS.getState();
+    // live scrape by default (the 3-tier fallback — Travelpayouts, then the
+    // on-disk cache — still guarantees a result). ?mode=cache for a fast demo
+    // that skips the scrape and reads today's cached fares.
     const mode = new URLSearchParams(location.search).get('mode')
-              || localStorage.getItem('vsMode') || 'cache';
+              || localStorage.getItem('vsMode') || 'auto';
     const imported = !!(VS.viz && VS.viz.isImported && VS.viz.isImported());
     if (imported) return runImportedAudit(s);
 
@@ -1872,8 +1882,12 @@ document.getElementById('devToggle').addEventListener('click', () => {
     resetForBoot();
     if (fresh) revealPanels();
     if (VS.f9 && VS.f9.onRunStart) VS.f9.onRunStart(s.corridor, null);
-    document.querySelectorAll('.status-strip [data-to]').forEach((el, i) =>
-      countUp(el, parseFloat(el.dataset.to), 600 + i * 50, el.dataset.dec ? +el.dataset.dec : undefined));
+    // tiles show '·' until the SSE stream delivers real numbers (Stages counts up live)
+    document.querySelectorAll('.status-strip [data-tile]').forEach((el) => {
+      if (el.dataset.tile === 'clock') return;
+      if (el.dataset.tile === 'nodes') { el.textContent = '0'; return; }
+      el.textContent = '·'; delete el.dataset.real;
+    });
     VS.clearConsole(); VS.resetClock(); VS.showCursor();
     if (fresh) await VS.runBios();
     if (VS.viz) { VS.viz.setCorridor(s.corridor); VS.viz.travelRunning(true); }
@@ -1884,7 +1898,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
     const tile = (name) => document.querySelector('.status-strip [data-tile="' + name + '"]');
     const setTile = (name, val, dec) => {
       const el = tile(name); if (!el) return;
-      el.dataset.to = String(val);
+      el.dataset.to = String(val); el.dataset.real = '1';
       el.textContent = dec != null ? Number(val).toFixed(dec) : String(Math.round(val));
     };
     const advanceTo = (ni) => {
@@ -1915,13 +1929,20 @@ document.getElementById('devToggle').addEventListener('click', () => {
           if (VS.f9 && VS.f9.applySources) VS.f9.applySources(d.sources, d.ingestion_source);
           ingestedN = d.fares || 0;
           ingestSecs = Math.max(0.1, (performance.now() - runT0) / 1000);
-          const srcs = d.sources && typeof d.sources === 'object' ? Object.values(d.sources) : [];
-          const lat = srcs.filter((x) => x && x.latency_ms).map((x) => x.latency_ms);
+          const srcs = d.sources && typeof d.sources === 'object' ? Object.entries(d.sources) : [];
+          const lat = srcs.map(([, x]) => x).filter((x) => x && x.latency_ms).map((x) => x.latency_ms);
           const rtt = lat.length ? Math.max.apply(null, lat) / 1000 : ingestSecs;
           setTile('latency', +rtt.toFixed(1), 1);
           setTile('throughput', Math.max(1, Math.round(ingestedN / ingestSecs)));
-          const pending = srcs.filter((x) => x && (x.status === 'pending')).length;
+          const pending = srcs.filter(([, x]) => x && x.status === 'pending').length;
           setTile('queue', pending);
+          // real graceful-degrade banner: name the sources the pool couldn't use
+          const blk = srcs.filter(([, x]) => x && (x.status === 'blocked' || x.status === 'unavailable'))
+                          .map(([n, x]) => `${({indigo:'IndiGo',ixigo:'Ixigo',makemytrip:'MakeMyTrip',googleflights:'Google Flights',airindia:'Air India'})[n] || n}${/robots/.test(x.block_reason || '') ? ' (robots.txt)' : ''}`);
+          if (blk.length && VS.f9 && VS.f9.degrade) {
+            const okN = srcs.filter(([, x]) => x && x.status === 'ok').length;
+            VS.f9.degrade('warn', `${blk.join(', ')} not crawled — ${okN} source${okN === 1 ? '' : 's'} live, routed via the rest + cache`);
+          }
           setNode(0, 'done', (d.fares != null ? d.fares + ' fares' : (d.ingestion_source || 'done')));
         } else if (d.stage === 'FESTIVAL') {
           setNode(1, 'done', (d.flagged || 0) + ' flagged');
@@ -1931,6 +1952,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
           iqrShape = {
             lower: f.lower_fence, upper: f.upper_fence, IQR: f.IQR, Q1: f.Q1, Q3: f.Q3,
             anomalies: d.anomaly_prices || [], clean: d.clean_prices || [],
+            anomalyRows: d.anomaly_rows || [],
             low: d.excluded_low || 0, high: d.excluded_high || 0,
           };
           if (VS.viz && all.length) {
@@ -2098,6 +2120,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
     const iqrShape = {
       lower: f.lower_fence, upper: f.upper_fence, IQR: f.IQR, Q1: f.Q1, Q3: f.Q3,
       anomalies: d.anomaly_prices || [], clean: d.clean_prices || [],
+      anomalyRows: d.anomaly_rows || [],
       low: d.excluded_low || 0, high: d.excluded_high || 0,
     };
     setNode(2, 'active'); await VS.wait(140);
@@ -2317,26 +2340,37 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     const chip = document.getElementById('iqrChip'); if (chip) chip.textContent = `k=${curK.toFixed(1)}`;
   }
 
-  /* ---- anomalies table ------------------------------------ */
-  const AIRLINES = ['6E', 'AI', 'UK', 'SG', 'QP', 'IX'];
+  /* ---- anomalies table --------------------------------------
+     Rows come from the backend (anomaly_rows: real airline / flight /
+     price / fence-reason / source). Falls back to the price list with
+     the carrier column blank if the older payload shape is seen. */
   function drawAnomTable(r) {
     curK = parseFloat(document.getElementById('kfactor').value);
     const body = document.getElementById('anomBody');
     const chip = document.getElementById('anomChip');
-    const all = [...r.anomalies].sort((a, b) => a - b);
-    chip.textContent = all.length;
-    if (!all.length) {
+    const rows = Array.isArray(r.anomalyRows) && r.anomalyRows.length
+      ? r.anomalyRows.slice()
+      : [...r.anomalies].map((price) => ({ price }));
+    chip.textContent = rows.length;
+    if (!rows.length) {
       body.innerHTML = `<tr><td colspan="4" style="color:var(--text-dim);border-left:none">no anomalies at k=${curK.toFixed(1)}</td></tr>`;
       return;
     }
-    body.innerHTML = all.map((price, i) => {
-      const al = AIRLINES[i % AIRLINES.length];
-      const fn = 1000 + Math.floor(Math.abs(Math.sin(price * 1.7)) * 8000);
-      const reason = price < r.lower
-        ? `below lower fence · ${Math.round(r.lower).toLocaleString('en-IN')}`
-        : `above upper fence · ${Math.round(r.upper).toLocaleString('en-IN')}`;
-      return `<tr><td>${al}-${fn}</td><td>${curCorridor.replace('-', '–')}</td>` +
-             `<td class="fare">₹${price.toLocaleString('en-IN')}</td><td>${reason}</td></tr>`;
+    rows.sort((a, b) => a.price - b.price);
+    body.innerHTML = rows.map((row) => {
+      const price = row.price;
+      const flight = (row.flight || '').toString().trim();
+      const al = (row.airline || '').toString().trim();
+      const label = flight && al && flight.toUpperCase().startsWith(al.toUpperCase())
+        ? flight : [al, flight].filter(Boolean).join('-') || '—';
+      const reason = row.reason
+        ? row.reason.replace(/_/g, ' ')
+        : (price < r.lower ? 'below lower fence' : 'above upper fence');
+      const fence = price < r.lower ? r.lower : r.upper;
+      return `<tr><td>${label}${row.source ? ` <span style="color:var(--text-dim)">· ${row.source}</span>` : ''}</td>` +
+             `<td>${curCorridor.replace('-', '–')}</td>` +
+             `<td class="fare">₹${Number(price).toLocaleString('en-IN')}</td>` +
+             `<td>${reason} · ${Math.round(fence).toLocaleString('en-IN')}</td></tr>`;
     }).join('');
   }
 
@@ -2872,40 +2906,22 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
   setInterval(() => { if (!app.classList.contains('is-live') || !fareTapeLive()) renderTicker(); }, 15000);
   function fareTapeLive() { const t = window.VS.viz && window.VS.viz.fareTape && window.VS.viz.fareTape(); return t && t.length; }
 
-  /* ---- telemetry jitter (only while running) ----------- */
+  /* ---- status tiles ------------------------------------------
+     Scrape RTT / Throughput / Queue / Integrity are written only by
+     the SSE stream (runAudit setTile()) from real per-stage numbers.
+     While a stage is in flight the tile holds its last real value —
+     no synthetic jitter. A '·' placeholder shows until the first
+     real number arrives. */
   const latEl = document.querySelector('[data-tile="latency"]');
   const thrEl = document.querySelector('[data-tile="throughput"]');
   const qEl   = document.querySelector('[data-tile="queue"]');
   const cmdDot = document.querySelector('.command-bar .dot');
-  let jitterT = 0;
-  const rand = (a, b) => a + Math.random() * (b - a);
-  function scramble(el, finalVal, dec) {
-    if (reduce) { el.textContent = dec ? finalVal.toFixed(dec) : Math.round(finalVal); return; }
-    el.classList.add('scramble');
-    let n = 0;
-    const iv = setInterval(() => {
-      el.textContent = Math.round(rand(10, 999));
-      if (++n > 4) { clearInterval(iv); el.textContent = dec ? finalVal.toFixed(dec) : Math.round(finalVal); el.classList.remove('scramble'); }
-    }, 45);
-  }
   function startJitter() {
-    if (jitterT || reduce) return;
-    const base = (thrEl && +thrEl.dataset.to) || 64;    // derived settled value from run start
-    let jobs = 6;                                       // (source × date) scrape jobs still queued
-    jitterT = setInterval(() => {
-      if (latEl) latEl.textContent = rand(1.6, 3.4).toFixed(1);          // scrape RTT, seconds
-      if (thrEl) thrEl.textContent = Math.round(rand(base * 0.82, base * 1.18));
-      if (qEl)   { qEl.textContent = jobs; if (jobs > 0) jobs--; }        // drains to 0 as sources return
-    }, 150);
+    [latEl, thrEl, qEl].forEach((el) => { if (el && !el.dataset.real) el.textContent = '·'; });
   }
-  function stopJitter() {
-    if (jitterT) { clearInterval(jitterT); jitterT = 0; }
-    if (latEl) latEl.textContent = ((latEl && +latEl.dataset.to) || 2.4).toFixed(1);
-    if (thrEl) scramble(thrEl, (+thrEl.dataset.to) || 64);
-    if (qEl) qEl.textContent = '0';
-  }
+  function stopJitter() {}
 
-  /* ---- one observer on the status dot: telemetry jitter + ticker refresh --- */
+  /* ---- one observer on the status dot: ticker refresh once a run settles --- */
   if (cmdDot) {
     let wasRunning = cmdDot.classList.contains('running');
     new MutationObserver(() => {
@@ -3030,15 +3046,17 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
   const scrapeMon = document.getElementById('scrapeMon');
   const srcRows = scrapeMon ? [...scrapeMon.querySelectorAll('.srow')] : [];
   const srcChip = document.getElementById('srcChip');
-  function setSource(name, state, lat) {
+  function setSource(name, state, lat, detail) {
     const row = srcRows.find((r) => r.dataset.src === name);
     if (!row) return;
     row.className = 'srow ' + state;
+    if (detail) row.title = detail; else row.removeAttribute('title');
     const latEl = row.querySelector('.slat'), tagEl = row.querySelector('.stag');
     latEl.textContent = lat != null ? lat + ' ms'
       : state === 'block' ? 'blocked' : state === 'cache' ? 'cached' : '—';
     tagEl.textContent = state === 'live' ? 'live' : state === 'slow' ? 'slow'
-      : state === 'block' ? 'fallback' : state === 'cache' ? 'cache' : 'idle';
+      : state === 'block' ? 'blocked' : state === 'cache' ? 'cache'
+      : state === 'zero' ? '0 fares' : 'idle';
   }
   function resetSources() { srcRows.forEach((r) => setSource(r.dataset.src, 'idle')); }
   // Sources start "pending" and are painted with their real per-source status
@@ -3349,24 +3367,27 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     },
     applySources(sources, ingestionSource) {
       const NAME = { googleflights: 'gflights' };
-      const MAP = { ok: 'live', degraded: 'slow', blocked: 'block', error: 'block',
-                    unavailable: 'cache', pending: 'idle' };
+      const MAP = { ok: 'live', degraded: 'zero', blocked: 'block', error: 'block',
+                    unavailable: 'block', pending: 'idle' };
       const entries = sources && typeof sources === 'object' ? Object.entries(sources) : [];
       if (!entries.length) {
-        // cache / travelpayouts run — no live pool
-        const st = /cache/i.test(ingestionSource || '') ? 'cache' : 'cache';
-        srcRows.forEach((r) => setSource(r.dataset.src, st));
-        if (srcChip) srcChip.textContent = ingestionSource || 'cache';
+        // ?mode=cache run — no live pool was opened; every source read from
+        // this morning's cached snapshot
+        srcRows.forEach((r) => setSource(r.dataset.src, 'cache', null, 'cache mode — read from today’s 06:00 collected snapshot'));
+        if (srcChip) srcChip.textContent = 'cache snapshot';
         return;
       }
-      let live = 0;
+      let live = 0, blocked = 0;
       entries.forEach(([name, s]) => {
         const key = NAME[name] || name;
         const state = MAP[s && s.status] || 'idle';
         if (state === 'live') live++;
-        setSource(key, state, s && s.latency_ms ? Math.round(s.latency_ms) : null);
+        if (state === 'block') blocked++;
+        setSource(key, state, s && s.latency_ms ? Math.round(s.latency_ms) : null, s && s.detail);
       });
-      if (srcChip) srcChip.textContent = live + '/' + entries.length + ' live';
+      // sources the pool didn't report (e.g. skipped) → mark cache, not idle
+      srcRows.forEach((r) => { if (/idle/.test(r.className)) setSource(r.dataset.src, 'cache'); });
+      if (srcChip) srcChip.textContent = `${live} live · ${blocked} blocked`;
     },
     degrade,
   };

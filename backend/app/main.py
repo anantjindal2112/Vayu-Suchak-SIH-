@@ -217,6 +217,11 @@ async def import_csv(file: UploadFile = File(...), k_factor: float | None = None
         "fences": iqr_res.fences.to_dict(),
         "clean_prices": [r.price for r in iqr_res.clean],
         "anomaly_prices": [r.price for r in iqr_res.anomalies],
+        "anomaly_rows": [
+            {"airline": r.airline, "flight": r.flight_number, "price": r.price,
+             "reason": r.exclusion_reason, "source": r.source}
+            for r in iqr_res.anomalies[:40]
+        ],
         "index_detail": idx.to_dict(),
         "festival": {"flagged": fcount, "breakdown": breakdown},
         "db_target": row["db_target"],

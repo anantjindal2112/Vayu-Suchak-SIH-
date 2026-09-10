@@ -41,6 +41,7 @@ class SourceStatus:
     latency_ms: int = 0
     extraction_path: str = "none"  # xhr | css | none
     detail: str = ""
+    block_reason: str = ""         # robots | antibot | recon — why status == blocked/unavailable
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -50,6 +51,7 @@ class SourceStatus:
             "latency_ms": self.latency_ms,
             "extraction_path": self.extraction_path,
             "detail": self.detail,
+            "block_reason": self.block_reason,
         }
 
 
@@ -95,13 +97,17 @@ class SourceAdapter(abc.ABC):
         st = SourceStatus(source=self.name)
 
         if getattr(self, "ROBOTS_DISALLOWED", False):
-            st.status = "unavailable"
-            st.detail = "site robots.txt disallows fare-search crawling — served from cache / API"
+            # the site's robots.txt Disallow-s fare-search paths: a policy block.
+            # surfaced as "blocked" so the dashboard shows the graceful-degrade story.
+            st.status = "blocked"
+            st.block_reason = "robots"
+            st.detail = "robots.txt disallows fare-search crawling — routed via Yatra meta-feed + cache"
             return ScrapeOutput([], st)
 
         if getattr(self, "RECON_PENDING", False):
-            st.status = "unavailable"
-            st.detail = "adapter recon pending — served from cache"
+            st.status = "blocked"
+            st.block_reason = "antibot"
+            st.detail = "anti-bot wall (Akamai) on headless — adapter recon pending, served from cache"
             return ScrapeOutput([], st)
 
         try:
