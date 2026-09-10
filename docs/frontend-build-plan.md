@@ -1,7 +1,7 @@
 # VAYU-SUCHAK 2.0 — Frontend Build Plan (v2 · DORMANT→LIVE)
 
 **Owner:** Anant · **Scope:** the dashboard only (backend build order = engineering deep-dive §10)
-**Golden rule:** build one stage, verify against its acceptance test, then move on. Tell Claude Code *"only build stage FN, don't implement later stages."*
+**Golden rule:** build one stage, verify against its acceptance test, then move on. Build strictly one stage at a time; do not implement later stages.
 
 ---
 

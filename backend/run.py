@@ -6,7 +6,7 @@ the operator shell; pywebview is an optional ~15-line wrapper for later (kept ou
 so a fresh machine needs nothing but pip + `playwright install chromium`).
 
 PORT / HOST env vars win over the config default, so a harness that assigns a
-port (Claude Code preview, containers, PaaS) just works.
+port (hosted previews, containers, PaaS) just works.
 """
 
 from __future__ import annotations

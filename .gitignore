@@ -42,3 +42,6 @@ Anants-Beat.pdf
 .pytest_cache/
 .coverage
 htmlcov/
+
+# --- editor / assistant tooling ---
+.claude/
