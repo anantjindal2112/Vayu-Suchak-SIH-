@@ -13,11 +13,14 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from datetime import date
+from typing import Callable
 
 from config import settings
 from pipeline.contract import FareRecord, dedupe
 from pipeline.scrape import cache
-from pipeline.scrape.base import SourceStatus, get_adapters
+from pipeline.scrape.base import ScrapeOutput, SourceStatus, get_adapters
+
+OnSourceDone = Callable[[str, SourceStatus], None]
 
 
 @dataclass
@@ -45,18 +48,40 @@ class PoolResult:
 
 
 async def scrape_pool(
-    corridor: str, days: list[date], *, skip: set[str] | None = None
+    corridor: str, days: list[date], *, skip: set[str] | None = None,
+    on_done: OnSourceDone | None = None,
 ) -> PoolResult:
+    """`on_done(source_name, status)` fires the instant each adapter resolves —
+    lets a caller (the SSE orchestrator) report per-source progress live
+    instead of waiting for the whole gather() to finish (Cleartrip's Playwright
+    XHR capture is the slow one, ~10-20s vs low single digits for the others)."""
     adapters = [a for a in get_adapters() if not skip or a.name not in skip]
     sem = asyncio.Semaphore(settings.scrape_concurrency)
 
     async def _run(adapter):
         async with sem:
-            out = await adapter.scrape(corridor, days)
+            try:
+                out = await asyncio.wait_for(
+                    adapter.scrape(corridor, days), timeout=settings.scrape_source_timeout_s
+                )
+            except asyncio.TimeoutError:
+                out = ScrapeOutput(
+                    [],
+                    SourceStatus(
+                        source=adapter.name,
+                        status="degraded",
+                        detail=f"timed out after {settings.scrape_source_timeout_s}s",
+                    ),
+                )
         if out.records:
             try:
                 cache.write(adapter.name, corridor, out.records)
             except OSError:
+                pass
+        if on_done:
+            try:
+                on_done(adapter.name, out.status or SourceStatus(source=adapter.name))
+            except Exception:  # noqa: BLE001 — a bad callback must never break the scrape
                 pass
         return out
 

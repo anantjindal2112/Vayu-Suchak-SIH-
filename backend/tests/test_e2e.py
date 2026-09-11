@@ -30,7 +30,7 @@ async def test_full_pipeline_streams_and_persists(seeded, monkeypatch):
     from pipeline import ingest
     from pipeline.scrape.pool import PoolResult
 
-    async def cache_only_pool(corridor, days):
+    async def cache_only_pool(corridor, days, **kwargs):
         return PoolResult(records=[], statuses=[], duplicates_dropped=0)
 
     monkeypatch.setattr(ingest, "scrape_pool", cache_only_pool)

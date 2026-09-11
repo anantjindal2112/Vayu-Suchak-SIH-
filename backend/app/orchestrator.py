@@ -60,8 +60,35 @@ async def run_audit(params) -> AsyncIterator[str]:
     await asyncio.sleep(_PAUSE)
 
     # ---- 1 · acquisition (3-tier fallback chain) -----------------------
+    # scrape_pool's adapters resolve independently (Cleartrip's Playwright XHR
+    # capture is ~10-20s vs low single digits for the httpx-direct sources) —
+    # run fetch_fares as a task and drain a queue of per-source completions so
+    # the console/scrape-monitor updates live instead of freezing until the
+    # slowest source (or the whole gather()) finishes.
+    source_events: asyncio.Queue = asyncio.Queue()
+
+    def _on_source_done(name: str, status) -> None:
+        source_events.put_nowait((name, status))
+
+    fetch_task = asyncio.ensure_future(
+        fetch_fares(corridor, params.start, params.end, mode=params.mode,
+                    on_source_done=_on_source_done)
+    )
     try:
-        ingest = await fetch_fares(corridor, params.start, params.end, mode=params.mode)
+        while not fetch_task.done():
+            try:
+                name, status = await asyncio.wait_for(source_events.get(), timeout=0.4)
+            except asyncio.TimeoutError:
+                continue
+            yield sse("SOURCE", f"{name}: {status.status}", source=name, status=status.status,
+                      latency_ms=status.latency_ms, fares=status.fares, detail=status.detail,
+                      block_reason=status.block_reason)
+        while not source_events.empty():
+            name, status = source_events.get_nowait()
+            yield sse("SOURCE", f"{name}: {status.status}", source=name, status=status.status,
+                      latency_ms=status.latency_ms, fares=status.fares, detail=status.detail,
+                      block_reason=status.block_reason)
+        ingest = fetch_task.result()
     except Exception as exc:  # noqa: BLE001
         yield sse("INGEST", f"acquisition failed: {exc}", done=True, error=True)
         return

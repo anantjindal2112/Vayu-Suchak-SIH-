@@ -21,7 +21,7 @@ from typing import Literal
 from config import settings
 from pipeline.contract import FareRecord, dedupe
 from pipeline.scrape import cache
-from pipeline.scrape.pool import PoolResult, scrape_pool
+from pipeline.scrape.pool import OnSourceDone, PoolResult, scrape_pool
 from pipeline.scrape.travelpayouts import TravelpayoutsError, fetch as tp_fetch
 
 Mode = Literal["auto", "live", "cache"]
@@ -86,7 +86,8 @@ def _within_window(
 
 
 async def fetch_fares(
-    corridor: str, start: date, end: date, *, mode: Mode = "auto"
+    corridor: str, start: date, end: date, *, mode: Mode = "auto",
+    on_source_done: OnSourceDone | None = None,
 ) -> IngestResult:
     corridor = corridor.upper()
     days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
@@ -119,7 +120,7 @@ async def fetch_fares(
         # a monthly CPI input doesn't need every day live-scraped — sample up to
         # 3 evenly-spaced days from the window, keep the run to ~30s
         sample = days if len(days) <= 3 else [days[0], days[len(days) // 2], days[-1]]
-        pool = await scrape_pool(corridor, sample)
+        pool = await scrape_pool(corridor, sample, on_done=on_source_done)
         records = list(pool.records)
         tiers.append("live_scrape")
         blocked = pool.sources_degraded

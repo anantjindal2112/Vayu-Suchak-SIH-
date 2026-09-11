@@ -81,6 +81,9 @@ class Settings(BaseSettings):
     scrape_concurrency: int = Field(default=3, ge=1, le=10)
     scrape_page_timeout_ms: int = 30_000
     scrape_retries: int = Field(default=2, ge=0, le=5)
+    # hard wall-clock cap per source in scrape_pool — a source past this is
+    # marked degraded/timeout and the run continues (fallback chain fills the gap)
+    scrape_source_timeout_s: int = Field(default=40, ge=5, le=120)
     scrape_target_flights: int = Field(default=50, ge=1)
     rate_limit_per_domain_sec: float = Field(default=3.0, ge=0)
     respect_robots_txt: bool = True

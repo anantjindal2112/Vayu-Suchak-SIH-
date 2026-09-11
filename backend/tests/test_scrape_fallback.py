@@ -32,7 +32,7 @@ async def test_falls_through_to_cache_when_pool_empty(cache_dir, monkeypatch):
     # seed a cache snapshot
     cache.write("ixigo", "DEL-BOM", [_fake_record(4800 + i * 10, i) for i in range(30)])
 
-    async def empty_pool(corridor, days):
+    async def empty_pool(corridor, days, **kwargs):
         return PoolResult(records=[], statuses=[], duplicates_dropped=0)
 
     monkeypatch.setattr(ingest, "scrape_pool", empty_pool)
@@ -57,7 +57,7 @@ async def test_cache_tops_up_a_thin_live_result(cache_dir, monkeypatch):
                        departure_ts="2026-11-08T06:15:00+05:30", airline="6E", source="yatra",
                        ingestion_source="live_scrape") for i in range(4)]
 
-    async def thin_pool(corridor, days):
+    async def thin_pool(corridor, days, **kwargs):
         from pipeline.scrape.base import SourceStatus
         return PoolResult(records=list(live),
                           statuses=[SourceStatus(source="yatra", status="ok", fares=4),
