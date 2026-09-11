@@ -89,6 +89,20 @@ def _load() -> Any | None:
         return None
 
 
+def model_info() -> dict[str, Any]:
+    """Static training-time metadata for the dashboard / API — no imputation."""
+    bundle = _load()
+    if bundle is None:
+        return {"loaded": False, "path": str(settings.nowcast_model_path)}
+    return {
+        "loaded": True,
+        "version": bundle.get("version") if isinstance(bundle, dict) else None,
+        "trained_at": bundle.get("trained_at") if isinstance(bundle, dict) else None,
+        "trained_rows": bundle.get("rows") if isinstance(bundle, dict) else None,
+        "eval": bundle.get("eval") if isinstance(bundle, dict) else None,
+    }
+
+
 def impute_gaps(
     observed_price: dict[str, float],
     expected_routes: list[str],

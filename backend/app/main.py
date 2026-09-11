@@ -172,6 +172,18 @@ def collector_status() -> dict:
     return _s()
 
 
+@app.get("/api/ml/status")
+def ml_status() -> dict:
+    """Static training-time metrics for the two in-house sklearn models —
+    version, when trained, on how many rows, and the held-out eval (integrity:
+    precision/recall; nowcast: MAE + 80% confidence-band coverage). Read from
+    the saved model bundle, not recomputed — for the dashboard's AI-models
+    panel, not a scoring call."""
+    from pipeline.ml.integrity import model_info as integrity_info
+    from pipeline.ml.nowcast import model_info as nowcast_info
+    return {"integrity": integrity_info(), "nowcast": nowcast_info()}
+
+
 @app.get("/api/quotes")
 def quotes(route: str | None = None, carrier: str | None = None,
            apw: str | None = None, date: str | None = None, limit: int = 800) -> list[dict]:

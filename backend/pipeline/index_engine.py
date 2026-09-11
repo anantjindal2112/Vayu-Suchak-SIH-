@@ -24,7 +24,10 @@ from datetime import date, datetime, timezone
 
 from config import settings
 from pipeline.base_reference import BaseP0, build_p0, q0_table
+from pipeline.contract import FareRecord
 from pipeline.iqr import filter_prices
+from pipeline.ml.integrity import score_integrity
+from pipeline.ml.nowcast import impute_gaps
 
 AGG = settings.index_aggregator
 
@@ -47,6 +50,11 @@ class IndexPoint:
     anomalies_high: int = 0
     fences: dict | None = None        # for a route-scoped point: that route's Tukey fence
     per_route: list[dict] = field(default_factory=list)
+    ml_flagged: int = 0               # integrity model — structurally-odd fares excluded post-IQR
+    ml_model_loaded: bool = False
+    imputed_count: int = 0            # nowcast — route-days filled in (no live/clean quote, incl. all-sold-out)
+    imputed_routes: list[str] = field(default_factory=list)
+    nowcast_model_loaded: bool = False
 
     def to_row(self) -> dict:
         return {
@@ -56,6 +64,9 @@ class IndexPoint:
             "routes_matched": self.routes_matched, "base_month": self.base_month,
             "provisional": int(self.provisional), "k_factor": self.k_factor,
             "anomalies_excluded": self.anomalies_excluded,
+            "ml_flagged": self.ml_flagged, "ml_model_loaded": self.ml_model_loaded,
+            "imputed_count": self.imputed_count, "imputed_routes": self.imputed_routes,
+            "nowcast_model_loaded": self.nowcast_model_loaded,
             "computed_at": datetime.now(timezone.utc).isoformat(),
         }
 
@@ -101,31 +112,45 @@ def _quotes(c, collected_from: str, collected_to: str, scope: str) -> list[sqlit
         clauses.append("carrier = :carrier"); params["carrier"] = val
     elif kind == "window":
         clauses.append("apw_bucket = :w"); params["w"] = val
-    sql = ("SELECT route, apw_bucket, total_fare, is_festival_season "
+    # quote_id/carrier/source/departure_ts/stops/duration_minutes are pulled
+    # only so a purified row can become a FareRecord for the integrity model
+    # (build_matrix needs them) — the aggregate index itself only uses
+    # route/apw_bucket/total_fare/is_festival_season, same as before.
+    sql = ("SELECT quote_id, route, apw_bucket, total_fare, is_festival_season, "
+           "carrier, source, departure_ts, stops, duration_minutes "
            f"FROM fare_quotes WHERE {' AND '.join(clauses)}")
     return c.execute(sql, params).fetchall()
 
 
-def _purify(rows, k: float, exclude_festival: bool = False):
+def _row_to_record(r: sqlite3.Row) -> FareRecord:
+    return FareRecord(
+        flight_id=r["quote_id"], route=r["route"], price=r["total_fare"], currency="INR",
+        departure_ts=r["departure_ts"], airline=r["carrier"], source=r["source"],
+        stops=r["stops"], duration_minutes=r["duration_minutes"],
+        apw_bucket=r["apw_bucket"], is_festival_season=r["is_festival_season"] or 0,
+    )
+
+
+def _purify_rows(rows, k: float):
     """
     Per (route x window) Tukey fence — a fare is an outlier relative to
-    comparable fares, not to the whole DB. -> (clean_prices_by_route,
-    n_low, n_high, fence_by_route)
+    comparable fares, not to the whole DB. -> (rows_by_route, n_low, n_high,
+    fence_by_route). Keeps the row (not just its price) so the surviving set
+    can go on to the integrity model.
     """
-    groups: dict[tuple[str, str], list[float]] = {}
+    groups: dict[tuple[str, str], list] = {}
     for r in rows:
-        if exclude_festival and r["is_festival_season"]:
-            continue
-        groups.setdefault((r["route"], r["apw_bucket"] or "?"), []).append(r["total_fare"])
+        groups.setdefault((r["route"], r["apw_bucket"] or "?"), []).append(r)
 
-    by_route: dict[str, list[float]] = {}
+    by_route: dict[str, list] = {}
     fence_by_route: dict[str, object] = {}
     fence_n: dict[str, int] = {}
     low = high = 0
-    for (route, _win), prices in groups.items():
-        clean, lo, hi, f = filter_prices(prices, k)
-        clean = clean or prices                 # never drop an entire group
-        by_route.setdefault(route, []).extend(clean)
+    for (route, _win), grp in groups.items():
+        prices = [g["total_fare"] for g in grp]
+        _clean_prices, lo, hi, f = filter_prices(prices, k)
+        kept = [g for g in grp if f.lower <= g["total_fare"] <= f.upper] or grp  # never drop a whole group
+        by_route.setdefault(route, []).extend(kept)
         low += lo
         high += hi
         # keep the widest-sample fence per route for the histogram
@@ -163,7 +188,7 @@ def compute_point(
         return point
     point.n_quotes = len(rows)
 
-    clean_by_route, low, high, fences = _purify(rows, k)
+    rows_by_route, low, high, fences = _purify_rows(rows, k)
     point.anomalies_low, point.anomalies_high = low, high
     point.anomalies_excluded = low + high
 
@@ -171,13 +196,33 @@ def compute_point(
     if scope_route and scope_route in fences:
         point.fences = fences[scope_route].to_dict()
 
-    pt = {r: _agg(v) for r, v in clean_by_route.items() if v}
-    idx, per, matched = _laspeyres(pt, p0, weights)
+    # ---- integrity model — second pass on the IQR-clean set, same as the
+    # /api/execute-audit orchestrator, so the two index paths agree ---------
+    iqr_clean_records = [_row_to_record(r) for rs in rows_by_route.values() for r in rs]
+    integ = score_integrity(iqr_clean_records)
+    clean_records = [r for r in integ.records if not r.ml_flag]
+    point.ml_flagged, point.ml_model_loaded = integ.flagged_count, integ.loaded
+
+    def _pt_from(records: list[FareRecord]) -> dict[str, float]:
+        by_route: dict[str, list[float]] = {}
+        for r in records:
+            by_route.setdefault(r.route, []).append(r.price)
+        return {rt: _agg(v) for rt, v in by_route.items() if v}
+
+    # ---- nowcast — fill any route in the base basket this period has no
+    # clean quote for (never scraped, or every quote for it was sold-out) ---
+    pt_observed = _pt_from(clean_records)
+    nowcast = impute_gaps(pt_observed, list(p0.keys()), context={"scope": scope, "period": period})
+    point.imputed_count = nowcast.imputed_count
+    point.imputed_routes = [c.route for c in nowcast.imputed]
+    point.nowcast_model_loaded = nowcast.loaded
+
+    idx, per, matched = _laspeyres(nowcast.per_route_price, p0, weights)
     point.index_value, point.per_route, point.routes_matched = idx, per, matched
 
-    exf_by_route, *_ = _purify(rows, k, exclude_festival=True)
-    if exf_by_route and any(exf_by_route.values()):
-        pt_exf = {r: _agg(v) for r, v in exf_by_route.items() if v}
+    exf_records = [r for r in clean_records if not r.is_festival_season]
+    if exf_records:
+        pt_exf = _pt_from(exf_records)
         exf, _, _ = _laspeyres(pt_exf, p0, weights)
         point.index_ex_festival = exf
         if idx is not None and exf is not None:
