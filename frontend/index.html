@@ -165,6 +165,17 @@
   #anElChart .el-ylabel{ font-family:var(--font-mono); font-size:10px; fill:var(--text); text-anchor:middle; font-variant-numeric:tabular-nums; }
   #anElChart .el-nlabel{ font-family:var(--font-mono); font-size:9px; fill:var(--text-dim); text-anchor:middle; }
 
+  .an-cc-rows{ display:flex; flex-direction:column; gap:10px; }
+  .an-cc-row .cc-head{ display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:12px; margin-bottom:4px; }
+  .an-cc-row .cc-carrier{ color:var(--text); font-weight:600; }
+  .an-cc-row .cc-idx{ font-variant-numeric:tabular-nums; }
+  .an-cc-row .cc-idx.lo{ color:var(--green); } .an-cc-row .cc-idx.mid{ color:var(--amber); } .an-cc-row .cc-idx.hi{ color:var(--red); }
+  .an-cc-track{ position:relative; height:9px; background:var(--surface-2); border-radius:3px; overflow:hidden; }
+  .an-cc-track .cc-fill{ height:100%; border-radius:3px; transition:width .4s var(--ease); }
+  .an-cc-track .cc-fill.lo{ background:var(--green); } .an-cc-track .cc-fill.mid{ background:var(--amber); } .an-cc-track .cc-fill.hi{ background:var(--red); }
+  .an-cc-track .cc-base{ position:absolute; top:-2px; bottom:-2px; width:1px; background:var(--text-dim); }
+  .an-cc-row .cc-sub{ font-family:var(--font-mono); font-size:9.5px; color:var(--text-dim); margin-top:3px; }
+
   /* ---- DORMANT brand + console ----------------------------- */
   .brand-block{ text-align:center; }
   .wordmark{ font-size:34px; font-weight:700; letter-spacing:-0.02em; }
@@ -1213,6 +1224,12 @@
       <div class="panel-body">
         <div id="anElChart"><div class="an-empty">loading…</div></div>
       </div>
+    </div>
+
+    <!-- Carrier comparison -->
+    <div class="panel">
+      <div class="eyebrow">Carrier comparison <span class="chip" id="anCcChip">—</span></div>
+      <div class="panel-body"><div class="an-cc-rows" id="anCcRows"><div class="an-empty">loading…</div></div></div>
     </div>
   </section>
 
@@ -4469,6 +4486,7 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       loadCollectionStatus();
       loadRouteOptions();
       loadFareDecomposition();
+      loadCarrierComparison();
     }
   }
 
@@ -4660,6 +4678,47 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     ).join('');
 
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${gridLines}<path class="el-line" d="${linePath}"/>${dots}</svg>`;
+  }
+
+  /* ---- Carrier comparison — current basket-wide index per carrier ------- */
+  async function loadCarrierComparison() {
+    const rowsEl = document.getElementById('anCcRows');
+    const chip = document.getElementById('anCcChip');
+    let carriers;
+    try {
+      const r = await fetch(API + '/api/collector/status', { cache: 'no-store' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      const d = await r.json();
+      carriers = Object.keys((d.latest || {}).by_carrier || {});
+    } catch (e) {
+      rowsEl.innerHTML = `<div class="an-empty">carrier list unavailable — ${esc(e.message || e)}</div>`;
+      return;
+    }
+    if (!carriers.length) { rowsEl.innerHTML = '<div class="an-empty">no carriers collected yet</div>'; return; }
+
+    const results = await Promise.all(carriers.map(async (cr) => {
+      try {
+        const r = await fetch(API + '/api/apix/latest?scope=' + encodeURIComponent('carrier:' + cr), { cache: 'no-store' });
+        if (!r.ok) return null;
+        const d = await r.json();
+        return { carrier: cr, ...d };
+      } catch (e) { return null; }
+    }));
+    const rows = results.filter((r) => r && r.index_value != null).sort((a, b) => b.index_value - a.index_value);
+    if (!rows.length) { rowsEl.innerHTML = '<div class="an-empty">no per-carrier index available yet</div>'; return; }
+
+    chip.textContent = `base 2022 = 100 · ${rows.length} carriers`;
+    const maxIdx = Math.max(200, ...rows.map((r) => r.index_value)) * 1.05;
+    const basePct = (100 / maxIdx * 100).toFixed(2);
+    rowsEl.innerHTML = rows.map((r) => {
+      const band = r.index_value < 100 ? 'lo' : r.index_value < 150 ? 'mid' : 'hi';
+      const observed = (r.routes_matched || 0) - (r.imputed_count || 0);
+      return `<div class="an-cc-row">
+        <div class="cc-head"><span class="cc-carrier">${esc(r.carrier)}</span><span class="cc-idx ${band}">${r.index_value.toFixed(2)}</span></div>
+        <div class="an-cc-track"><div class="cc-base" style="left:${basePct}%"></div><div class="cc-fill ${band}" style="width:${(100 * r.index_value / maxIdx).toFixed(2)}%"></div></div>
+        <div class="cc-sub">${r.n_quotes} quotes · ${observed}/${r.routes_matched} routes observed${r.imputed_count ? ` (${r.imputed_count} imputed)` : ''}</div>
+      </div>`;
+    }).join('');
   }
 })();
 </script>
