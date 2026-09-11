@@ -34,6 +34,7 @@
     color-scheme:dark;
   }
   *{ box-sizing:border-box; margin:0; padding:0; }
+  .sr-only{ position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
   html,body{ height:100%; }
   body{
     background:var(--bg); color:var(--text);
@@ -207,6 +208,7 @@
   .an-hm-cell{ border-radius:4px; border:1px solid var(--border); border-left:3px solid var(--text-dim); padding:8px 10px; }
   .an-hm-cell .hm-route{ font-family:var(--font-mono); font-size:11.5px; font-weight:600; color:var(--text); }
   .an-hm-cell .hm-idx{ font-family:var(--font-mono); font-size:16px; color:var(--text); margin-top:2px; font-variant-numeric:tabular-nums; }
+  .an-hm-cell .hm-tier{ font-family:var(--font-mono); font-size:8px; letter-spacing:.04em; color:var(--text-dim); text-transform:uppercase; }
   .an-hm-cell .hm-delta{ font-family:var(--font-mono); font-size:10px; margin-top:2px; }
   .an-hm-cell .hm-delta.up{ color:var(--red); } .an-hm-cell .hm-delta.down{ color:var(--green); } .an-hm-cell .hm-delta.flat{ color:var(--text-dim); }
 
@@ -224,7 +226,10 @@
 
   .an-api-row{ border:1px solid var(--border); border-radius:4px; margin-bottom:8px; overflow:hidden; }
   .an-api-row:last-child{ margin-bottom:0; }
-  .an-api-head{ display:flex; align-items:center; gap:10px; padding:9px 12px; cursor:pointer; background:var(--surface-2); }
+  .an-api-head{
+    display:flex; align-items:center; gap:10px; padding:9px 12px; cursor:pointer;
+    background:var(--surface-2); border:none; width:100%; text-align:left; font:inherit; color:inherit;
+  }
   .an-api-head:hover{ background:rgba(255,255,255,.03); }
   .an-api-method{ font-family:var(--font-mono); font-size:10px; font-weight:700; color:var(--green); border:1px solid rgba(63,185,80,.4); border-radius:3px; padding:1px 6px; }
   .an-api-path{ font-family:var(--font-mono); font-size:12px; color:var(--text); }
@@ -303,6 +308,11 @@
     background-size:5px 5px,5px 5px; background-repeat:no-repeat; padding-right:28px;
   }
   select:focus, input:focus{ border-color:var(--green); }
+  /* every button app-wide gets a visible, on-brand keyboard focus ring —
+     previously only two ad-hoc rules existed (topnav, mode-toggle) and
+     everything else fell back to (or lost, where a component reset
+     outline:none without pairing) the browser default. */
+  button:focus-visible{ outline:2px solid var(--green); outline-offset:2px; border-radius:2px; }
   input[type="range"]{
     -webkit-appearance:none; appearance:none; width:120px; height:4px; border-radius:3px;
     background:linear-gradient(to right,var(--green) 0%,var(--green) 25%,var(--surface-2) 25%,var(--surface-2) 100%); outline:none;
@@ -910,6 +920,9 @@
     .wordmark{ font-size:26px; }
     .anomalies{ margin:0 12px 12px; }
     .drawer{ width:100%; }
+    .eyebrow{ flex-wrap:wrap; row-gap:6px; }
+    .analytics{ padding:16px; }
+    #anTsChart svg, #anElChart svg{ height:200px; }
   }
   @media (max-width:560px){
     .status-strip{ grid-template-columns:repeat(2,1fr); }
@@ -1027,7 +1040,6 @@
     padding:4px 11px 4px 8px; cursor:pointer; user-select:none; transition:border-color .15s var(--ease);
   }
   .mode-toggle:hover{ color:var(--text); border-color:var(--text-dim); }
-  .mode-toggle:focus-visible{ outline:2px solid var(--green); outline-offset:1px; }
   .mode-toggle .mt-dot{ width:7px; height:7px; border-radius:50%; background:var(--green); flex-shrink:0; }
   .mode-toggle[data-mode="cache"] .mt-dot{ background:var(--blue); }
   .mode-toggle[data-mode="cache"]{ color:var(--blue); border-color:rgba(88,166,255,.35); }
@@ -1225,15 +1237,22 @@
   </nav>
 
   <!-- ================= ANALYTICS ================= -->
-  <section class="analytics" id="analyticsView" aria-live="polite">
+  <!-- aria-live intentionally NOT on the whole section: 8 panels all
+       populate near-simultaneously on first open, and a blanket live
+       region here would read every tile/bar/row aloud at once — worse
+       than silence. #anViewStatus below announces just the view switch
+       + "N panels loaded"; individual widgets (e.g. an API-explorer
+       response) carry their own small, scoped aria-live instead. -->
+  <section class="analytics" id="analyticsView" aria-label="Analytics">
+    <div class="sr-only" id="anViewStatus" aria-live="polite"></div>
     <!-- APIx time-series -->
     <div class="panel">
       <div class="eyebrow">
         Airfare Price Index — time series
         <span class="an-freq" id="anTsFreq">
-          <button type="button" data-freq="daily" class="on">Daily</button>
-          <button type="button" data-freq="weekly">Weekly</button>
-          <button type="button" data-freq="monthly">Monthly</button>
+          <button type="button" data-freq="daily" class="on" aria-pressed="true">Daily</button>
+          <button type="button" data-freq="weekly" aria-pressed="false">Weekly</button>
+          <button type="button" data-freq="monthly" aria-pressed="false">Monthly</button>
         </span>
         <span class="cbar-spacer"></span>
         <span class="chip" id="anTsChip">—</span>
@@ -1282,7 +1301,7 @@
     <div class="panel">
       <div class="eyebrow">
         Fare decomposition
-        <select id="anFdRoute" class="an-select"><option value="">All routes</option></select>
+        <select id="anFdRoute" class="an-select" aria-label="Route filter for fare decomposition"><option value="">All routes</option></select>
         <span class="cbar-spacer"></span>
         <span class="chip" id="anFdCoverage">—</span>
       </div>
@@ -1302,7 +1321,7 @@
     <div class="panel">
       <div class="eyebrow">
         Lead-time elasticity
-        <select id="anElRoute" class="an-select"></select>
+        <select id="anElRoute" class="an-select" aria-label="Route for lead-time elasticity curve"></select>
         <span class="cbar-spacer"></span>
         <span class="chip" id="anElChip">—</span>
       </div>
@@ -4593,15 +4612,24 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
-    if (view === 'analytics' && !loaded) {
-      loaded = true;
-      loadCollectionStatus();
-      loadRouteOptions();
-      loadFareDecomposition();
-      loadCarrierComparison();
-      loadTimeSeries('daily');
-      loadHeatmap();
-      loadBacktest();
+    const status = document.getElementById('anViewStatus');
+    if (view === 'analytics') {
+      if (status) status.textContent = 'Analytics view — loading 8 panels…';
+      if (!loaded) {
+        loaded = true;
+        loadCollectionStatus();
+        loadRouteOptions();
+        loadFareDecomposition();
+        loadCarrierComparison();
+        loadTimeSeries('daily');
+        loadHeatmap();
+        loadBacktest();
+        setTimeout(() => { if (status) status.textContent = 'Analytics view loaded — 8 panels'; }, 2500);
+      } else if (status) {
+        status.textContent = 'Analytics view';
+      }
+    } else if (status) {
+      status.textContent = 'Live Audit view';
     }
   }
 
@@ -4954,7 +4982,11 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
 
   document.querySelectorAll('#anTsFreq button').forEach((btn) => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('#anTsFreq button').forEach((b) => b.classList.toggle('on', b === btn));
+      document.querySelectorAll('#anTsFreq button').forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
       loadTimeSeries(btn.dataset.freq);
     });
   });
@@ -5011,11 +5043,17 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     grid.innerHTML = cells.map((c) => {
       const t = (c.idx - lo) / spanV;
       const color = heatColor(t);
+      // non-colour echo of the same tier the colour encodes — matches the
+      // national map's BASE/NEAR/INFLATED legend convention, so the ranking
+      // reads without relying on colour perception alone.
+      const tier = t < 0.34 ? 'below basket avg' : t < 0.67 ? 'near basket avg' : 'above basket avg';
       const dCls = c.delta == null ? 'flat' : c.delta > 0.05 ? 'up' : c.delta < -0.05 ? 'down' : 'flat';
       const dTxt = c.delta == null ? 'no Δ yet' : `${c.delta > 0 ? '▲' : c.delta < 0 ? '▼' : '·'} ${Math.abs(c.delta).toFixed(2)}`;
-      return `<div class="an-hm-cell" style="border-left-color:${color};background:${color.replace('rgb', 'rgba').replace(')', ',0.12)')}">` +
+      return `<div class="an-hm-cell" style="border-left-color:${color};background:${color.replace('rgb', 'rgba').replace(')', ',0.12)')}" ` +
+        `title="${esc(c.route)}: ${c.idx.toFixed(1)}, ${tier}">` +
         `<div class="hm-route">${esc(c.route)}</div>` +
         `<div class="hm-idx">${c.idx.toFixed(1)}</div>` +
+        `<div class="hm-tier">${tier}</div>` +
         `<div class="hm-delta ${dCls}">${dTxt}</div>` +
       `</div>`;
     }).join('');
@@ -5091,25 +5129,29 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     const box = document.getElementById('anApiRows');
     box.innerHTML = API_ENDPOINTS.map((ep, i) => `
       <div class="an-api-row" id="apiRow${i}">
-        <div class="an-api-head" data-i="${i}">
+        <button type="button" class="an-api-head" data-i="${i}" aria-expanded="false" aria-controls="apiBody${i}">
           <span class="an-api-method">GET</span>
           <span class="an-api-path">${esc(ep.path)}</span>
           <span class="an-api-desc">${esc(ep.desc)}</span>
-        </div>
-        <div class="an-api-body">
+        </button>
+        <div class="an-api-body" id="apiBody${i}">
           <div class="an-api-params">
-            ${ep.params.map((p) => `<div class="an-api-param"><label>${esc(p.name)}</label>` +
-              `<input type="text" data-i="${i}" data-p="${esc(p.name)}" value="${esc(p.value)}"></div>`).join('')}
-            <div class="an-api-param" style="justify-content:flex-end;"><label>&nbsp;</label>
-              <button class="an-api-run" data-i="${i}">▶ Run</button></div>
+            ${ep.params.map((p) => `<div class="an-api-param"><label for="apiParam${i}-${esc(p.name)}">${esc(p.name)}</label>` +
+              `<input type="text" id="apiParam${i}-${esc(p.name)}" data-i="${i}" data-p="${esc(p.name)}" value="${esc(p.value)}"></div>`).join('')}
+            <div class="an-api-param" style="justify-content:flex-end;">
+              <span aria-hidden="true" style="height:12px;"></span>
+              <button class="an-api-run" data-i="${i}" aria-label="Run GET ${esc(ep.path)}">▶ Run</button></div>
           </div>
           <div class="an-api-url" id="apiUrl${i}"></div>
-          <pre class="an-api-resp" id="apiResp${i}">not run yet</pre>
+          <pre class="an-api-resp" id="apiResp${i}" aria-live="polite">not run yet</pre>
         </div>
       </div>`).join('');
 
     box.querySelectorAll('.an-api-head').forEach((h) => {
-      h.addEventListener('click', () => document.getElementById('apiRow' + h.dataset.i).classList.toggle('open'));
+      h.addEventListener('click', () => {
+        const open = document.getElementById('apiRow' + h.dataset.i).classList.toggle('open');
+        h.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
     });
     box.querySelectorAll('.an-api-run').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
