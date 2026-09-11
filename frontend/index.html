@@ -210,6 +210,18 @@
   .an-hm-cell .hm-delta{ font-family:var(--font-mono); font-size:10px; margin-top:2px; }
   .an-hm-cell .hm-delta.up{ color:var(--red); } .an-hm-cell .hm-delta.down{ color:var(--green); } .an-hm-cell .hm-delta.flat{ color:var(--text-dim); }
 
+  .an-bt-block{ margin-bottom:18px; } .an-bt-block:last-child{ margin-bottom:0; }
+  .an-bt-block.muted{ opacity:.82; }
+  .an-bt-head{ font-family:var(--font-mono); font-size:10.5px; font-weight:600; letter-spacing:.06em; color:var(--text-dim); display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+  .an-bt-badge{ font-size:9.5px; letter-spacing:.03em; padding:1px 7px; border-radius:20px; border:1px solid rgba(210,153,34,.4); color:var(--amber); text-transform:none; }
+  .an-bt-stats{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:10px; }
+  .an-bt-stats .an-tile .t-value{ font-size:18px; }
+  .an-bt-months{ display:flex; flex-direction:column; gap:5px; font-family:var(--font-mono); font-size:11px; }
+  .an-bt-months .bt-row{ display:grid; grid-template-columns:70px 1fr 1fr; gap:10px; color:var(--text-dim); }
+  .an-bt-months .bt-row b{ color:var(--text); font-weight:600; }
+  .an-bt-months .bt-row .apix{ color:var(--green); } .an-bt-months .bt-row .cpi{ color:var(--blue); }
+  .an-bt-note{ font-family:var(--font-mono); font-size:10px; color:var(--text-dim); margin-top:8px; line-height:1.5; }
+
   /* ---- DORMANT brand + console ----------------------------- */
   .brand-block{ text-align:center; }
   .wordmark{ font-size:34px; font-weight:700; letter-spacing:-0.02em; }
@@ -1291,6 +1303,21 @@
     <div class="panel">
       <div class="eyebrow">Sector-wise heatmap <span class="chip" id="anHmChip">—</span></div>
       <div class="panel-body"><div class="an-hm-grid" id="anHmGrid"><div class="an-empty">loading…</div></div></div>
+    </div>
+
+    <!-- Back-test -->
+    <div class="panel">
+      <div class="eyebrow">Back-test — APIx vs MoSPI CPI Air Fare</div>
+      <div class="panel-body">
+        <div class="an-bt-block">
+          <div class="an-bt-head">LIVE <span class="chip" id="anBtLiveChip">—</span></div>
+          <div id="anBtLive"><div class="an-empty">loading…</div></div>
+        </div>
+        <div class="an-bt-block muted">
+          <div class="an-bt-head">HISTORICAL <span class="an-bt-badge">method demonstration only</span></div>
+          <div id="anBtHist"><div class="an-empty">loading…</div></div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -4550,6 +4577,7 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       loadCarrierComparison();
       loadTimeSeries('daily');
       loadHeatmap();
+      loadBacktest();
     }
   }
 
@@ -4967,6 +4995,49 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
         `<div class="hm-delta ${dCls}">${dTxt}</div>` +
       `</div>`;
     }).join('');
+  }
+
+  /* ---- Back-test — APIx vs MoSPI CPI Air Fare -----------------------------
+     Two independent renders (live + historical), matching /api/backtest's
+     own shape: the live section is the real validation and is honestly
+     near-empty until the collector has run through a full calendar month;
+     the historical section is method-demonstration-only (2022 Kaggle
+     corpus, no true scrape date) and is rendered visibly de-emphasized with
+     its own badge — never presented with equal confidence to the live one. */
+  function pct(v) { return v == null ? '—' : (100 * v).toFixed(0) + '%'; }
+  function corr(v) { return v == null ? '—' : v.toFixed(2); }
+
+  function renderBtBlock(d) {
+    if (!d.months || !d.months.length) {
+      return `<div class="an-empty">${esc(d.note || 'no overlapping months yet')}</div>`;
+    }
+    const stats = `<div class="an-bt-stats">` +
+      `<div class="an-tile"><div class="t-label">Months compared</div><div class="t-value">${d.n_months}</div></div>` +
+      `<div class="an-tile"><div class="t-label">MoM correlation</div><div class="t-value">${corr(d.mom_correlation)}</div></div>` +
+      `<div class="an-tile ${d.direction_agreement != null && d.direction_agreement >= 0.5 ? 'ok' : ''}"><div class="t-label">Direction agreement</div><div class="t-value">${pct(d.direction_agreement)}</div></div>` +
+    `</div>`;
+    const rows = d.months.map((m, i) =>
+      `<div class="bt-row"><b>${esc(m)}</b><span class="apix">VAYU ${d.apix[i].toFixed(2)}</span><span class="cpi">CPI ${d.cpi_air_fare[i].toFixed(2)}</span></div>`
+    ).join('');
+    return stats + `<div class="an-bt-months">${rows}</div><div class="an-bt-note">${esc(d.note || '')}</div>`;
+  }
+
+  async function loadBacktest() {
+    const liveEl = document.getElementById('anBtLive'), liveChip = document.getElementById('anBtLiveChip');
+    const histEl = document.getElementById('anBtHist');
+    let d;
+    try {
+      const r = await fetch(API + '/api/backtest', { cache: 'no-store' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      d = await r.json();
+    } catch (e) {
+      liveEl.innerHTML = histEl.innerHTML = `<div class="an-empty">back-test unavailable — ${esc(e.message || e)}</div>`;
+      return;
+    }
+    const live = d.live || {}, hist = d.historical || {};
+    liveChip.textContent = `${live.n_months || 0} month(s)`;
+    liveEl.innerHTML = renderBtBlock(live);
+    histEl.innerHTML = renderBtBlock(hist);
   }
 })();
 </script>
