@@ -137,6 +137,26 @@
   .an-runs .st-fail{ color:var(--red); }
   .an-empty{ color:var(--text-dim); font-family:var(--font-mono); font-size:12px; padding:26px 10px; text-align:center; }
 
+  .an-select{
+    font-family:var(--font-mono); font-size:10.5px; color:var(--text); background:var(--surface-2);
+    border:1px solid var(--border); border-radius:4px; padding:2px 6px; text-transform:none; letter-spacing:normal;
+  }
+  .an-fd-legend{ display:flex; flex-wrap:wrap; gap:14px; margin-bottom:12px; font-family:var(--font-mono); font-size:10px; color:var(--text-dim); }
+  .an-fd-legend i{ display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:5px; vertical-align:middle; }
+  .an-fd-rows{ display:flex; flex-direction:column; gap:12px; }
+  .an-fd-row .fd-head{ display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:11.5px; margin-bottom:4px; }
+  .an-fd-row .fd-carrier{ color:var(--text); font-weight:600; }
+  .an-fd-row .fd-n{ color:var(--text-dim); font-weight:400; margin-left:6px; }
+  .an-fd-row .fd-total{ color:var(--text); font-variant-numeric:tabular-nums; }
+  .an-fd-bar{ height:16px; border-radius:3px; overflow:hidden; display:flex; background:var(--surface-2); }
+  .an-fd-bar span{ height:100%; }
+  .an-fd-bar .fd-base{ background:var(--blue); }
+  .an-fd-bar .fd-tax{ background:var(--amber); }
+  .an-fd-bar .fd-udf{ background:var(--green); }
+  .an-fd-bar .fd-conv{ background:var(--red); }
+  .an-fd-bar .fd-other{ background:var(--text-dim); }
+  .an-fd-row .fd-sources{ font-family:var(--font-mono); font-size:9.5px; color:var(--text-dim); margin-top:3px; }
+
   /* ---- DORMANT brand + console ----------------------------- */
   .brand-block{ text-align:center; }
   .wordmark{ font-size:34px; font-weight:700; letter-spacing:-0.02em; }
@@ -1151,6 +1171,26 @@
           <thead><tr><th>Started</th><th>Trigger</th><th>Routes</th><th>Quotes</th><th>Status</th></tr></thead>
           <tbody><tr><td colspan="5" class="an-empty">loading…</td></tr></tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- Fare decomposition -->
+    <div class="panel">
+      <div class="eyebrow">
+        Fare decomposition
+        <select id="anFdRoute" class="an-select"><option value="">All routes</option></select>
+        <span class="cbar-spacer"></span>
+        <span class="chip" id="anFdCoverage">—</span>
+      </div>
+      <div class="panel-body">
+        <div class="an-fd-legend">
+          <span><i style="background:var(--blue)"></i>base fare</span>
+          <span><i style="background:var(--amber)"></i>taxes</span>
+          <span><i style="background:var(--green)"></i>UDF</span>
+          <span><i style="background:var(--red)"></i>convenience fee</span>
+          <span><i style="background:var(--text-dim)"></i>other</span>
+        </div>
+        <div class="an-fd-rows" id="anFdRows"><div class="an-empty">loading…</div></div>
       </div>
     </div>
   </section>
@@ -4403,7 +4443,12 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
-    if (view === 'analytics' && !loaded) { loaded = true; loadCollectionStatus(); }
+    if (view === 'analytics' && !loaded) {
+      loaded = true;
+      loadCollectionStatus();
+      loadRouteOptions();
+      loadFareDecomposition();
+    }
   }
 
   topnav.addEventListener('click', (e) => {
@@ -4475,6 +4520,67 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
              `<td>${r.routes_count ?? '—'}</td><td>${r.quotes_written ?? '—'}</td>` +
              `<td class="${ok ? 'st-ok' : 'st-fail'}">${esc(r.status || '—')}</td></tr>`;
     }).join('') : '<tr><td colspan="5" class="an-empty">no collector runs recorded yet</td></tr>';
+  }
+
+  /* ---- Fare decomposition — base/tax/UDF/convenience/other per carrier --- */
+  const fdSelect = document.getElementById('anFdRoute');
+
+  async function loadRouteOptions() {
+    try {
+      const r = await fetch(API + '/api/routes', { cache: 'no-store' });
+      if (!r.ok) return;
+      const d = await r.json();
+      (d.routes || []).slice().sort().forEach((rt) => {
+        const o = document.createElement('option'); o.value = rt; o.textContent = rt;
+        fdSelect.appendChild(o);
+      });
+    } catch (e) { /* select just stays "All routes" */ }
+  }
+  fdSelect.addEventListener('change', () => loadFareDecomposition());
+
+  const fmtMoney = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
+
+  async function loadFareDecomposition() {
+    const rowsEl = document.getElementById('anFdRows');
+    const covEl = document.getElementById('anFdCoverage');
+    const route = fdSelect.value;
+    let d;
+    try {
+      const url = API + '/api/fare-decomposition' + (route ? ('?route=' + encodeURIComponent(route)) : '');
+      const r = await fetch(url, { cache: 'no-store' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      d = await r.json();
+    } catch (e) {
+      rowsEl.innerHTML = `<div class="an-empty">fare decomposition unavailable — ${esc(e.message || e)}</div>`;
+      covEl.textContent = '—';
+      return;
+    }
+    const cov = d.coverage || {};
+    covEl.textContent = cov.quotes_priced
+      ? `${cov.quotes_with_breakdown}/${cov.quotes_priced} quotes (${cov.pct}%) carry a breakdown`
+      : 'no priced quotes yet';
+
+    const carriers = (d.carriers || []).slice().sort((a, b) => b.total - a.total);
+    if (!carriers.length) {
+      rowsEl.innerHTML = `<div class="an-empty">no fare-decomposition data for ${esc(route || 'any route')} yet — only Air India, Akasa and Yatra populate base/tax/UDF</div>`;
+      return;
+    }
+    rowsEl.innerHTML = carriers.map((c) => {
+      const total = c.total || (c.base + c.taxes + c.udf + c.convenience_fee + c.other) || 1;
+      const seg = (v, cls) => v > 0 ? `<span class="${cls}" style="width:${(100 * v / total).toFixed(2)}%" title="${fmtMoney(v)}"></span>` : '';
+      return `<div class="an-fd-row">
+        <div class="fd-head">
+          <span><span class="fd-carrier">${esc(c.carrier)}</span><span class="fd-n">n=${c.n}</span></span>
+          <span class="fd-total">${fmtMoney(c.total)}</span>
+        </div>
+        <div class="an-fd-bar">
+          ${seg(c.base, 'fd-base')}${seg(c.taxes, 'fd-tax')}${seg(c.udf, 'fd-udf')}${seg(c.convenience_fee, 'fd-conv')}${seg(c.other, 'fd-other')}
+        </div>
+        <div class="fd-sources">base ${fmtMoney(c.base)} · tax ${fmtMoney(c.taxes)}` +
+        `${c.udf ? ' · UDF ' + fmtMoney(c.udf) : ''}${c.convenience_fee ? ' · conv ' + fmtMoney(c.convenience_fee) : ''}${c.other ? ' · other ' + fmtMoney(c.other) : ''}` +
+        ` · via ${esc((c.sources || []).join(', '))}</div>
+      </div>`;
+    }).join('');
   }
 })();
 </script>
