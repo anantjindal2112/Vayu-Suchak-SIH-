@@ -427,7 +427,16 @@
         if (!pts.length) return null;
         const latest = pts[pts.length - 1];
         const prev = pts.length > 1 ? pts[pts.length - 2] : null;
-        return { route: rt, idx: latest.index_value, delta: prev ? +(latest.index_value - prev.index_value).toFixed(2) : null };
+        // route-scoped now means exactly that route (fixed 2026-09-11 — used
+        // to silently nowcast-fabricate the other 31 basket routes into this
+        // number). imputed_count>0 here can only mean THIS route itself had
+        // no clean quote and was nowcast-filled — surface that, band and all.
+        const band = (latest.imputed_bands || {})[rt] || null;
+        return {
+          route: rt, idx: latest.index_value,
+          delta: prev ? +(latest.index_value - prev.index_value).toFixed(2) : null,
+          imputed: (latest.imputed_count || 0) > 0, band,
+        };
       } catch (e) { return null; }
     }));
     const cells = results.filter(Boolean);
@@ -449,11 +458,14 @@
       const tier = t < 0.34 ? 'below basket avg' : t < 0.67 ? 'near basket avg' : 'above basket avg';
       const dCls = c.delta == null ? 'flat' : c.delta > 0.05 ? 'up' : c.delta < -0.05 ? 'down' : 'flat';
       const dTxt = c.delta == null ? 'no Δ yet' : `${c.delta > 0 ? '▲' : c.delta < 0 ? '▼' : '·'} ${Math.abs(c.delta).toFixed(2)}`;
+      const bandTxt = c.band ? `~₹${Math.round(c.band.lower)}–${Math.round(c.band.upper)}` : '';
+      const titleSuffix = c.imputed ? `, nowcast-imputed (no clean quote this period)${c.band ? ', 80% band ' + bandTxt : ''}` : '';
       return `<div class="an-hm-cell" style="border-left-color:${color};background:${color.replace('rgb', 'rgba').replace(')', ',0.12)')}" ` +
-        `title="${esc(c.route)}: ${c.idx.toFixed(1)}, ${tier}">` +
-        `<div class="hm-route">${esc(c.route)}</div>` +
+        `title="${esc(c.route)}: ${c.idx.toFixed(1)}, ${tier}${titleSuffix}">` +
+        `<div class="hm-route">${esc(c.route)}${c.imputed ? ' <span class="hm-imp-badge" aria-label="nowcast-imputed, not a real observed quote">~imputed</span>' : ''}</div>` +
         `<div class="hm-idx">${c.idx.toFixed(1)}</div>` +
         `<div class="hm-tier">${tier}</div>` +
+        (c.imputed && c.band ? `<div class="hm-band">80% band: ${bandTxt}</div>` : '') +
         `<div class="hm-delta ${dCls}">${dTxt}</div>` +
       `</div>`;
     }).join('');

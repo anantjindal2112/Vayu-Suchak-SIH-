@@ -54,6 +54,11 @@ class IndexPoint:
     ml_model_loaded: bool = False
     imputed_count: int = 0            # nowcast — route-days filled in (no live/clean quote, incl. all-sold-out)
     imputed_routes: list[str] = field(default_factory=list)
+    # the nowcast model already computes an ~80% confidence band per imputed
+    # route (pipeline/ml/nowcast.py) — it was being silently discarded here,
+    # so an imputed number looked exactly as certain as a real one anywhere
+    # this was consumed. {route: {value, lower, upper}}.
+    imputed_bands: dict[str, dict] = field(default_factory=dict)
     nowcast_model_loaded: bool = False
 
     def to_row(self) -> dict:
@@ -66,6 +71,7 @@ class IndexPoint:
             "anomalies_excluded": self.anomalies_excluded,
             "ml_flagged": self.ml_flagged, "ml_model_loaded": self.ml_model_loaded,
             "imputed_count": self.imputed_count, "imputed_routes": self.imputed_routes,
+            "imputed_bands": self.imputed_bands,
             "nowcast_model_loaded": self.nowcast_model_loaded,
             "computed_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -171,6 +177,20 @@ def compute_point(
     window = scope.split(":", 1)[1] if scope.startswith("window:") else None
     p0 = {r: base.p0(r, window) for r in weights if base.p0(r, window)}
 
+    # A route-scoped query asks for THAT route's own price ratio, not a
+    # 32-route Laspeyres blend — narrowing p0/weights to the one route here
+    # means nowcast (below) can only ever impute that same one route, never
+    # fabricate the other 31 and silently bake them into "the" index_value.
+    # (Bug found 2026-09-11: scope=route:DEL-BOM was returning a full-basket
+    # index with 31/32 routes nowcast-imputed, e.g. 208.57, while DEL-BOM's
+    # own real ratio — sitting right there in per_route[0].rel — was 129.3.
+    # Every route-scoped API caller, including the Analytics heatmap, was
+    # silently getting that blended number instead.)
+    scope_route = scope.split(":", 1)[1] if scope.startswith("route:") else None
+    if scope_route:
+        p0 = {scope_route: p0[scope_route]} if scope_route in p0 else {}
+        weights = {scope_route: weights[scope_route]} if scope_route in weights else {}
+
     point = IndexPoint(period_type, period, scope, None, None, None, 0, 0,
                        base.month, base.provisional, k_factor=k)
     rows = _quotes(collected_from, collected_to, scope)
@@ -182,7 +202,6 @@ def compute_point(
     point.anomalies_low, point.anomalies_high = low, high
     point.anomalies_excluded = low + high
 
-    scope_route = scope.split(":", 1)[1] if scope.startswith("route:") else None
     if scope_route and scope_route in fences:
         point.fences = fences[scope_route].to_dict()
 
@@ -205,10 +224,21 @@ def compute_point(
     nowcast = impute_gaps(pt_observed, list(p0.keys()), context={"scope": scope, "period": period})
     point.imputed_count = nowcast.imputed_count
     point.imputed_routes = [cell.route for cell in nowcast.imputed]
+    point.imputed_bands = {
+        cell.route: {"value": cell.value, "lower": cell.lower, "upper": cell.upper}
+        for cell in nowcast.imputed
+    }
     point.nowcast_model_loaded = nowcast.loaded
 
     idx, per, matched = _laspeyres(nowcast.per_route_price, p0, weights)
     point.index_value, point.per_route, point.routes_matched = idx, per, matched
+    # thread imputed + its band onto the per-route rows too, since that's
+    # what most callers (heatmap, carrier comparison) actually read —
+    # imputed_routes/imputed_bands above stay as the point-level summary.
+    for row in per:
+        if row["route"] in point.imputed_bands:
+            row["imputed"] = True
+            row["band"] = point.imputed_bands[row["route"]]
 
     exf_records = [r for r in clean_records if not r.is_festival_season]
     if exf_records:
