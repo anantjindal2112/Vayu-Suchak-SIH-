@@ -58,18 +58,18 @@ def _try_postgres(run_data: dict[str, Any]) -> bool:
     if not settings.postgres_enabled:
         return False
     try:
-        from sqlalchemy import create_engine, text
+        from sqlalchemy import text
         from sqlalchemy.exc import DBAPIError, OperationalError
     except ImportError:
         return False
 
+    from pipeline.quotes import _pg_engine  # the one cached, pooled engine — see its docstring
+
     row = _row(run_data, "postgres")
     try:
-        engine = create_engine(
-            settings.pg_dsn,
-            connect_args={"connect_timeout": settings.pg_connect_timeout},
-            pool_pre_ping=True,
-        )
+        engine = _pg_engine()
+        if engine is None:
+            return False
         with engine.begin() as conn:
             for stmt in _ddl_statements():
                 conn.execute(text(stmt))
@@ -135,15 +135,17 @@ def _read_postgres(query: str, params: dict) -> list[dict[str, Any]] | None:
     if not settings.postgres_enabled:
         return None
     try:
-        from sqlalchemy import create_engine, text
+        from sqlalchemy import text
         from sqlalchemy.exc import DBAPIError, OperationalError
     except ImportError:
         return None
+
+    from pipeline.quotes import _pg_engine  # the one cached, pooled engine — see its docstring
+
     try:
-        engine = create_engine(
-            settings.pg_dsn,
-            connect_args={"connect_timeout": settings.pg_connect_timeout},
-        )
+        engine = _pg_engine()
+        if engine is None:
+            return None
         with engine.connect() as conn:
             rows = conn.execute(text(query), params).mappings().all()
         return [dict(r) for r in rows]

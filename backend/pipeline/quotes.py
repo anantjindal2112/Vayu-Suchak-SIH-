@@ -16,6 +16,7 @@ import hashlib
 import json
 import sqlite3
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -105,19 +106,32 @@ def _quote_row(r: FareRecord, collection_run_id: str | None) -> dict[str, Any]:
 # --------------------------------------------------------------------------
 #  Postgres / SQLite writers
 # --------------------------------------------------------------------------
+@lru_cache(maxsize=4)
+def _engine_for(dsn: str):
+    """One pooled SQLAlchemy engine per DSN, reused for the life of the
+    process. THE canonical Postgres engine factory — persistence.py imports
+    this too, rather than each module minting its own. Previously every
+    caller (every _read()/_try_postgres()/_read_postgres() call — and
+    index_engine.py calls _read() once per compute_point(), i.e. once per
+    day per scope) called create_engine() fresh and never disposed it; each
+    engine opens its own pool (default 5 connections) that's never closed,
+    so a day of normal use leaked well past Postgres's max_connections and
+    every read/write silently fell back to a stale SQLite mirror with no
+    error surfaced anywhere. Keyed by dsn (not a bare maxsize=1) so a
+    settings change mid-process — tests monkeypatching pg_dsn between
+    cases — still gets the right engine, not a stale cached one."""
+    from sqlalchemy import create_engine
+
+    return create_engine(
+        dsn, connect_args={"connect_timeout": settings.pg_connect_timeout}, pool_pre_ping=True,
+    )
+
+
 def _pg_engine():
     if not settings.postgres_enabled:
         return None
     try:
-        from sqlalchemy import create_engine
-    except ImportError:
-        return None
-    try:
-        return create_engine(
-            settings.pg_dsn,
-            connect_args={"connect_timeout": settings.pg_connect_timeout},
-            pool_pre_ping=True,
-        )
+        return _engine_for(settings.pg_dsn)
     except Exception:  # noqa: BLE001
         return None
 
