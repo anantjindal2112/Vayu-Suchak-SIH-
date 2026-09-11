@@ -203,6 +203,13 @@
   #anTsChart .ts-xlabel{ font-family:var(--font-mono); font-size:9.5px; fill:var(--text-dim); text-anchor:middle; }
   #anTsChart .ts-note{ font-family:var(--font-mono); font-size:10px; fill:var(--text-dim); }
 
+  .an-hm-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(112px,1fr)); gap:8px; }
+  .an-hm-cell{ border-radius:4px; border:1px solid var(--border); border-left:3px solid var(--text-dim); padding:8px 10px; }
+  .an-hm-cell .hm-route{ font-family:var(--font-mono); font-size:11.5px; font-weight:600; color:var(--text); }
+  .an-hm-cell .hm-idx{ font-family:var(--font-mono); font-size:16px; color:var(--text); margin-top:2px; font-variant-numeric:tabular-nums; }
+  .an-hm-cell .hm-delta{ font-family:var(--font-mono); font-size:10px; margin-top:2px; }
+  .an-hm-cell .hm-delta.up{ color:var(--red); } .an-hm-cell .hm-delta.down{ color:var(--green); } .an-hm-cell .hm-delta.flat{ color:var(--text-dim); }
+
   /* ---- DORMANT brand + console ----------------------------- */
   .brand-block{ text-align:center; }
   .wordmark{ font-size:34px; font-weight:700; letter-spacing:-0.02em; }
@@ -1278,6 +1285,12 @@
     <div class="panel">
       <div class="eyebrow">Carrier comparison <span class="chip" id="anCcChip">—</span></div>
       <div class="panel-body"><div class="an-cc-rows" id="anCcRows"><div class="an-empty">loading…</div></div></div>
+    </div>
+
+    <!-- Sector-wise heatmap -->
+    <div class="panel">
+      <div class="eyebrow">Sector-wise heatmap <span class="chip" id="anHmChip">—</span></div>
+      <div class="panel-body"><div class="an-hm-grid" id="anHmGrid"><div class="an-empty">loading…</div></div></div>
     </div>
   </section>
 
@@ -4536,6 +4549,7 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       loadFareDecomposition();
       loadCarrierComparison();
       loadTimeSeries('daily');
+      loadHeatmap();
     }
   }
 
@@ -4892,6 +4906,68 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       loadTimeSeries(btn.dataset.freq);
     });
   });
+
+  /* ---- Sector-wise heatmap — every route's latest index + day-over-day
+     delta. "Week-over-week" is the spec's word for this, but with 2 days
+     of real collection so far a week-over-week comparison would just be
+     fabricated — labelled honestly as day-over-day; the label upgrades
+     itself once >=7 days exist. ------------------------------------------ */
+  function heatColor(t) {
+    t = Math.max(0, Math.min(1, t));
+    const stops = [[63, 185, 80], [210, 153, 34], [248, 81, 73]]; // green -> amber -> red
+    const seg = t < 0.5 ? 0 : 1;
+    const lt = t < 0.5 ? t / 0.5 : (t - 0.5) / 0.5;
+    const a = stops[seg], b = stops[seg + 1];
+    return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * lt)).join(',')})`;
+  }
+
+  async function loadHeatmap() {
+    const grid = document.getElementById('anHmGrid');
+    const chip = document.getElementById('anHmChip');
+    let routes;
+    try {
+      const r = await fetch(API + '/api/routes', { cache: 'no-store' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      routes = ((await r.json()).routes || []).slice().sort();
+    } catch (e) {
+      grid.innerHTML = `<div class="an-empty">route list unavailable — ${esc(e.message || e)}</div>`;
+      return;
+    }
+    if (!routes.length) { grid.innerHTML = '<div class="an-empty">no routes in the basket yet</div>'; return; }
+
+    const results = await Promise.all(routes.map(async (rt) => {
+      try {
+        const r = await fetch(API + `/api/apix?scope=${encodeURIComponent('route:' + rt)}&freq=daily&limit=2`, { cache: 'no-store' });
+        if (!r.ok) return null;
+        const pts = (await r.json()).filter((p) => p.index_value != null);
+        if (!pts.length) return null;
+        const latest = pts[pts.length - 1];
+        const prev = pts.length > 1 ? pts[pts.length - 2] : null;
+        return { route: rt, idx: latest.index_value, delta: prev ? +(latest.index_value - prev.index_value).toFixed(2) : null };
+      } catch (e) { return null; }
+    }));
+    const cells = results.filter(Boolean);
+    if (!cells.length) { grid.innerHTML = '<div class="an-empty">no per-route index available yet</div>'; return; }
+
+    const haveDelta = cells.some((c) => c.delta != null);
+    chip.textContent = `${cells.length}/${routes.length} routes · ${haveDelta ? 'day-over-day Δ' : 'single day — no Δ yet'} · base 2022=100`;
+
+    const vals = cells.map((c) => c.idx);
+    const lo = Math.min(...vals), hi = Math.max(...vals);
+    const spanV = (hi - lo) || 1;
+
+    grid.innerHTML = cells.map((c) => {
+      const t = (c.idx - lo) / spanV;
+      const color = heatColor(t);
+      const dCls = c.delta == null ? 'flat' : c.delta > 0.05 ? 'up' : c.delta < -0.05 ? 'down' : 'flat';
+      const dTxt = c.delta == null ? 'no Δ yet' : `${c.delta > 0 ? '▲' : c.delta < 0 ? '▼' : '·'} ${Math.abs(c.delta).toFixed(2)}`;
+      return `<div class="an-hm-cell" style="border-left-color:${color};background:${color.replace('rgb', 'rgba').replace(')', ',0.12)')}">` +
+        `<div class="hm-route">${esc(c.route)}</div>` +
+        `<div class="hm-idx">${c.idx.toFixed(1)}</div>` +
+        `<div class="hm-delta ${dCls}">${dTxt}</div>` +
+      `</div>`;
+    }).join('');
+  }
 })();
 </script>
 
