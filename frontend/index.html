@@ -222,6 +222,24 @@
   .an-bt-months .bt-row .apix{ color:var(--green); } .an-bt-months .bt-row .cpi{ color:var(--blue); }
   .an-bt-note{ font-family:var(--font-mono); font-size:10px; color:var(--text-dim); margin-top:8px; line-height:1.5; }
 
+  .an-api-row{ border:1px solid var(--border); border-radius:4px; margin-bottom:8px; overflow:hidden; }
+  .an-api-row:last-child{ margin-bottom:0; }
+  .an-api-head{ display:flex; align-items:center; gap:10px; padding:9px 12px; cursor:pointer; background:var(--surface-2); }
+  .an-api-head:hover{ background:rgba(255,255,255,.03); }
+  .an-api-method{ font-family:var(--font-mono); font-size:10px; font-weight:700; color:var(--green); border:1px solid rgba(63,185,80,.4); border-radius:3px; padding:1px 6px; }
+  .an-api-path{ font-family:var(--font-mono); font-size:12px; color:var(--text); }
+  .an-api-desc{ font-family:var(--font-mono); font-size:10.5px; color:var(--text-dim); flex:1; text-align:right; }
+  .an-api-body{ display:none; padding:12px; border-top:1px solid var(--border); }
+  .an-api-row.open .an-api-body{ display:block; }
+  .an-api-params{ display:flex; flex-wrap:wrap; gap:10px; margin-bottom:10px; }
+  .an-api-param{ display:flex; flex-direction:column; gap:3px; }
+  .an-api-param label{ font-family:var(--font-mono); font-size:9px; color:var(--text-dim); text-transform:uppercase; letter-spacing:.05em; }
+  .an-api-param input{ font-family:var(--font-mono); font-size:11px; color:var(--text); background:var(--surface-2); border:1px solid var(--border); border-radius:4px; padding:4px 7px; width:130px; }
+  .an-api-run{ font-family:var(--font-mono); font-size:10.5px; font-weight:600; color:var(--green); background:rgba(63,185,80,.08); border:1px solid rgba(63,185,80,.4); border-radius:4px; padding:5px 12px; cursor:pointer; }
+  .an-api-run:hover{ background:rgba(63,185,80,.16); }
+  .an-api-url{ font-family:var(--font-mono); font-size:10px; color:var(--text-dim); margin:8px 0; word-break:break-all; }
+  .an-api-resp{ font-family:var(--font-mono); font-size:10.5px; color:var(--text); background:#0b0e12; border:1px solid var(--border); border-radius:4px; padding:10px; max-height:280px; overflow:auto; white-space:pre-wrap; word-break:break-all; }
+
   /* ---- DORMANT brand + console ----------------------------- */
   .brand-block{ text-align:center; }
   .wordmark{ font-size:34px; font-weight:700; letter-spacing:-0.02em; }
@@ -1318,6 +1336,12 @@
           <div id="anBtHist"><div class="an-empty">loading…</div></div>
         </div>
       </div>
+    </div>
+
+    <!-- API explorer -->
+    <div class="panel">
+      <div class="eyebrow">API explorer <span class="chip">the NSO / RBI-consumable surface — try it live</span></div>
+      <div class="panel-body"><div id="anApiRows"></div></div>
     </div>
   </section>
 
@@ -5039,6 +5063,84 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     liveEl.innerHTML = renderBtBlock(live);
     histEl.innerHTML = renderBtBlock(hist);
   }
+
+  /* ---- API explorer — every public GET endpoint, live and try-able ------
+     Not a mock: Run actually fires the request against this same backend
+     and shows the real response. {route}/{run_id}-style path params are
+     substituted before the call; everything else is a query param. */
+  const API_ENDPOINTS = [
+    { path: '/api/corridors', desc: 'route basket + base period', params: [] },
+    { path: '/api/routes', desc: 'basket + base-year P0/Q0', params: [] },
+    { path: '/api/collector/status', desc: 'daily-collector health', params: [] },
+    { path: '/api/ml/status', desc: 'integrity + nowcast model eval', params: [] },
+    { path: '/api/cpi', desc: 'MoSPI CPI air fare + transport series', params: [] },
+    { path: '/api/backtest', desc: 'APIx vs CPI Air Fare validation', params: [] },
+    { path: '/api/quotes', desc: 'raw fare_quotes rows', params: [
+      { name: 'route', value: 'DEL-BOM' }, { name: 'limit', value: '20' } ] },
+    { path: '/api/apix', desc: 'the index time series', params: [
+      { name: 'scope', value: 'overall' }, { name: 'freq', value: 'daily' }, { name: 'limit', value: '20' } ] },
+    { path: '/api/apix/latest', desc: 'most recent computed point', params: [
+      { name: 'scope', value: 'overall' } ] },
+    { path: '/api/elasticity/{route}', desc: 'lead-time (APW) curve', params: [
+      { name: 'route', value: 'DEL-BOM', isPath: true } ] },
+    { path: '/api/fare-decomposition', desc: 'base/tax/UDF/convenience split', params: [
+      { name: 'route', value: 'DEL-BOM' } ] },
+  ];
+
+  function renderApiExplorer() {
+    const box = document.getElementById('anApiRows');
+    box.innerHTML = API_ENDPOINTS.map((ep, i) => `
+      <div class="an-api-row" id="apiRow${i}">
+        <div class="an-api-head" data-i="${i}">
+          <span class="an-api-method">GET</span>
+          <span class="an-api-path">${esc(ep.path)}</span>
+          <span class="an-api-desc">${esc(ep.desc)}</span>
+        </div>
+        <div class="an-api-body">
+          <div class="an-api-params">
+            ${ep.params.map((p) => `<div class="an-api-param"><label>${esc(p.name)}</label>` +
+              `<input type="text" data-i="${i}" data-p="${esc(p.name)}" value="${esc(p.value)}"></div>`).join('')}
+            <div class="an-api-param" style="justify-content:flex-end;"><label>&nbsp;</label>
+              <button class="an-api-run" data-i="${i}">▶ Run</button></div>
+          </div>
+          <div class="an-api-url" id="apiUrl${i}"></div>
+          <pre class="an-api-resp" id="apiResp${i}">not run yet</pre>
+        </div>
+      </div>`).join('');
+
+    box.querySelectorAll('.an-api-head').forEach((h) => {
+      h.addEventListener('click', () => document.getElementById('apiRow' + h.dataset.i).classList.toggle('open'));
+    });
+    box.querySelectorAll('.an-api-run').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const i = +btn.dataset.i;
+        const ep = API_ENDPOINTS[i];
+        let path = ep.path;
+        const qs = new URLSearchParams();
+        box.querySelectorAll(`input[data-i="${i}"]`).forEach((inp) => {
+          const p = ep.params.find((x) => x.name === inp.dataset.p);
+          if (!inp.value) return;
+          if (p && p.isPath) path = path.replace('{' + p.name + '}', encodeURIComponent(inp.value));
+          else qs.set(inp.dataset.p, inp.value);
+        });
+        const url = API + path + (qs.toString() ? '?' + qs.toString() : '');
+        document.getElementById('apiUrl' + i).textContent = 'GET ' + url;
+        const respEl = document.getElementById('apiResp' + i);
+        respEl.textContent = 'running…';
+        try {
+          const r = await fetch(url, { cache: 'no-store' });
+          const text = await r.text();
+          let pretty = text;
+          try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch (err) { /* not JSON, show raw */ }
+          respEl.textContent = `HTTP ${r.status}\n\n` + pretty;
+        } catch (err) {
+          respEl.textContent = 'request failed — ' + (err.message || err);
+        }
+      });
+    });
+  }
+  renderApiExplorer();
 })();
 </script>
 
