@@ -18,7 +18,6 @@ Every point is also computed ex-festival (drop is_festival_season quotes).
 
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
@@ -28,6 +27,7 @@ from pipeline.contract import FareRecord
 from pipeline.iqr import filter_prices
 from pipeline.ml.integrity import score_integrity
 from pipeline.ml.nowcast import impute_gaps
+from pipeline.quotes import _read
 
 AGG = settings.index_aggregator
 
@@ -71,15 +71,6 @@ class IndexPoint:
         }
 
 
-def _conn() -> sqlite3.Connection | None:
-    p = settings.sqlite_path
-    if not p.exists():
-        return None
-    c = sqlite3.connect(p)
-    c.row_factory = sqlite3.Row
-    return c
-
-
 def _agg(vals: list[float]) -> float:
     vals = sorted(vals)
     n = len(vals)
@@ -101,7 +92,12 @@ def _laspeyres(pt: dict[str, float], p0: dict[str, float], weights: dict[str, fl
 
 
 # --------------------------------------------------------------------------
-def _quotes(c, collected_from: str, collected_to: str, scope: str) -> list[sqlite3.Row]:
+def _quotes(collected_from: str, collected_to: str, scope: str) -> list[dict]:
+    """Postgres if reachable, else the local SQLite fallback — via
+    pipeline.quotes._read, the same dual-DB read every other read path in
+    the app already goes through. (Previously this queried a hardcoded
+    SQLite connection even when Postgres was primary, silently missing
+    whatever the collector had written there — see [[vayu-suchak]] notes.)"""
     clauses = ["collected_date >= :f", "collected_date <= :t",
                "fare_class = 'economy'", "total_fare IS NOT NULL", "is_sold_out = 0"]
     params = {"f": collected_from, "t": collected_to}
@@ -119,10 +115,10 @@ def _quotes(c, collected_from: str, collected_to: str, scope: str) -> list[sqlit
     sql = ("SELECT quote_id, route, apw_bucket, total_fare, is_festival_season, "
            "carrier, source, departure_ts, stops, duration_minutes "
            f"FROM fare_quotes WHERE {' AND '.join(clauses)}")
-    return c.execute(sql, params).fetchall()
+    return _read(sql, params)
 
 
-def _row_to_record(r: sqlite3.Row) -> FareRecord:
+def _row_to_record(r: dict) -> FareRecord:
     return FareRecord(
         flight_id=r["quote_id"], route=r["route"], price=r["total_fare"], currency="INR",
         departure_ts=r["departure_ts"], airline=r["carrier"], source=r["source"],
@@ -177,13 +173,7 @@ def compute_point(
 
     point = IndexPoint(period_type, period, scope, None, None, None, 0, 0,
                        base.month, base.provisional, k_factor=k)
-    c = _conn()
-    if c is None:
-        return point
-    try:
-        rows = _quotes(c, collected_from, collected_to, scope)
-    finally:
-        c.close()
+    rows = _quotes(collected_from, collected_to, scope)
     if not rows:
         return point
     point.n_quotes = len(rows)
@@ -214,7 +204,7 @@ def compute_point(
     pt_observed = _pt_from(clean_records)
     nowcast = impute_gaps(pt_observed, list(p0.keys()), context={"scope": scope, "period": period})
     point.imputed_count = nowcast.imputed_count
-    point.imputed_routes = [c.route for c in nowcast.imputed]
+    point.imputed_routes = [cell.route for cell in nowcast.imputed]
     point.nowcast_model_loaded = nowcast.loaded
 
     idx, per, matched = _laspeyres(nowcast.per_route_price, p0, weights)
@@ -233,21 +223,14 @@ def compute_point(
 # --------------------------------------------------------------------------
 #  frequency series
 # --------------------------------------------------------------------------
-def _collection_days(c) -> list[str]:
-    return [r["d"] for r in c.execute(
-        "SELECT DISTINCT collected_date d FROM fare_quotes ORDER BY d").fetchall()]
+def _collection_days() -> list[str]:
+    return [r["d"] for r in _read("SELECT DISTINCT collected_date d FROM fare_quotes ORDER BY d")]
 
 
 def series(
     period_type: str, scope: str = "overall", *, k_factor: float | None = None
 ) -> list[IndexPoint]:
-    c = _conn()
-    if c is None:
-        return []
-    try:
-        days = _collection_days(c)
-    finally:
-        c.close()
+    days = _collection_days()
     if not days:
         return []
     k = k_factor if k_factor and k_factor > 0 else settings.k_factor_default
@@ -280,16 +263,10 @@ def latest(scope: str = "overall", *, k_factor: float | None = None) -> IndexPoi
 def elasticity(route: str, k_factor: float | None = None) -> list[dict]:
     """Average IQR-purified fare by advance-purchase window — the lead-time curve."""
     k = k_factor if k_factor and k_factor > 0 else settings.k_factor_default
-    c = _conn()
-    if c is None:
-        return []
-    try:
-        rows = c.execute(
-            "SELECT apw_bucket, total_fare FROM fare_quotes "
-            "WHERE route = ? AND fare_class='economy' AND total_fare IS NOT NULL "
-            "AND is_sold_out = 0 AND apw_bucket IS NOT NULL", (route,)).fetchall()
-    finally:
-        c.close()
+    rows = _read(
+        "SELECT apw_bucket, total_fare FROM fare_quotes "
+        "WHERE route = :route AND fare_class='economy' AND total_fare IS NOT NULL "
+        "AND is_sold_out = 0 AND apw_bucket IS NOT NULL", {"route": route})
     by_w: dict[str, list[float]] = {}
     for r in rows:
         by_w.setdefault(r["apw_bucket"], []).append(r["total_fare"])
@@ -306,26 +283,21 @@ def fare_decomposition(route: str | None = None) -> dict:
     average rupee split per carrier. Only rows that actually carry a breakdown
     (base_fare IS NOT NULL) count; Air India, Akasa and Yatra populate it,
     Cleartrip and Google Flights don't. -> {carriers:[...], coverage:{...}}."""
-    c = _conn()
-    if c is None:
-        return {"carriers": [], "coverage": {}}
     clauses = ["fare_class = 'economy'", "is_sold_out = 0", "total_fare IS NOT NULL",
                "base_fare IS NOT NULL"]
     params: dict = {}
     if route:
         clauses.append("route = :route"); params["route"] = route.upper()
-    try:
-        rows = c.execute(
-            "SELECT carrier, source, total_fare, base_fare, taxes, udf, convenience_fee "
-            f"FROM fare_quotes WHERE {' AND '.join(clauses)}", params).fetchall()
-        priced = c.execute(
-            "SELECT COUNT(*) n FROM fare_quotes WHERE "
-            + " AND ".join(clauses[:3]) + (" AND route = :route" if route else ""),
-            params).fetchone()
-    finally:
-        c.close()
+    rows = _read(
+        "SELECT carrier, source, total_fare, base_fare, taxes, udf, convenience_fee "
+        f"FROM fare_quotes WHERE {' AND '.join(clauses)}", params)
+    priced_rows = _read(
+        "SELECT COUNT(*) n FROM fare_quotes WHERE "
+        + " AND ".join(clauses[:3]) + (" AND route = :route" if route else ""),
+        params)
+    priced = priced_rows[0] if priced_rows else None
 
-    by_carrier: dict[str, list[sqlite3.Row]] = {}
+    by_carrier: dict[str, list[dict]] = {}
     for r in rows:
         by_carrier.setdefault(r["carrier"], []).append(r)
 
