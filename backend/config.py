@@ -84,6 +84,9 @@ class Settings(BaseSettings):
     # hard wall-clock cap per source in scrape_pool — a source past this is
     # marked degraded/timeout and the run continues (fallback chain fills the gap)
     scrape_source_timeout_s: int = Field(default=40, ge=5, le=120)
+    # a site's own Retry-After (HTTP 429) is honoured up to this many seconds —
+    # capped so one slow retry can't eat the whole scrape_source_timeout_s budget
+    scrape_retry_after_cap_s: float = Field(default=15.0, ge=1, le=60)
     scrape_target_flights: int = Field(default=50, ge=1)
     rate_limit_per_domain_sec: float = Field(default=3.0, ge=0)
     respect_robots_txt: bool = True

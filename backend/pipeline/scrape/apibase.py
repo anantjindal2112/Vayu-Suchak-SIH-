@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import abc
 import asyncio
-from datetime import date
+from datetime import date, datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -26,12 +27,33 @@ import httpx
 from config import settings
 from pipeline.contract import normalise_many
 from pipeline.scrape import ratelimit
-from pipeline.scrape.base import Blocked, ScrapeOutput, SourceStatus
+from pipeline.scrape.base import Blocked, RateLimited, ScrapeOutput, SourceStatus
 
 _UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
 )
+
+def _parse_retry_after(resp: httpx.Response) -> float:
+    """RFC 9110 §10.2.3 — either delay-seconds or an HTTP-date. Falls back to
+    the configured cap when the header is absent or malformed, so a site that
+    sends a 429 with no guidance still gets a sane, bounded backoff rather
+    than the old blind exponential one."""
+    raw = resp.headers.get("retry-after")
+    cap = settings.scrape_retry_after_cap_s
+    if not raw:
+        return cap
+    raw = raw.strip()
+    if raw.isdigit():
+        return min(float(raw), cap)
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return max(0.0, min((dt - datetime.now(timezone.utc)).total_seconds(), cap))
+    except (TypeError, ValueError):
+        return cap
+
 
 # shared browser-shaped headers; an adapter merges its own on top
 BASE_HEADERS: dict[str, str] = {
@@ -100,7 +122,7 @@ class ApiSourceAdapter(abc.ABC):
                 await ratelimit.acquire(f"https://{self.base_domain}/")
                 await self.prepare(client, corridor)
                 await ratelimit.acquire(f"https://{self.base_domain}/")
-                ranged = await self.fetch_all(client, corridor, days)
+                ranged = await self._fetch_all_with_retry(client, corridor, days)
                 if ranged is not None:
                     wanted = {d.isoformat() for d in days}
                     raw = [r for r in ranged if str(r.get("departure_ts", ""))[:10] in wanted]
@@ -110,6 +132,12 @@ class ApiSourceAdapter(abc.ABC):
         except Blocked as exc:
             st.status = "blocked"
             st.detail = str(exc)
+            return ScrapeOutput([], st)
+        except RateLimited as exc:
+            # every retry-after wait was honoured and it's still 429ing —
+            # genuinely rate limited for this run, not a policy block.
+            st.status = "degraded"
+            st.detail = f"still rate-limited after retrying: {exc}"
             return ScrapeOutput([], st)
         except Exception as exc:  # noqa: BLE001 — degrade, never crash the run
             st.status = "error"
@@ -124,6 +152,19 @@ class ApiSourceAdapter(abc.ABC):
             st.detail = "0 fares — check fetch_raw mapping for this source"
         return ScrapeOutput(records, st)
 
+    async def _fetch_all_with_retry(
+        self, client: httpx.AsyncClient, corridor: str, days: list[date]
+    ) -> list[dict] | None:
+        """Same Retry-After courtesy as _one_day, for the ranged (fetch_all)
+        path — a single extra attempt, since a ranged call already covers
+        every day in one request so there's nothing to gain from more."""
+        try:
+            return await self.fetch_all(client, corridor, days)
+        except RateLimited as exc:
+            await asyncio.sleep(exc.retry_after)
+            await ratelimit.acquire(f"https://{self.base_domain}/")
+            return await self.fetch_all(client, corridor, days)
+
     async def _one_day(
         self, client: httpx.AsyncClient, corridor: str, day: date
     ) -> list[dict]:
@@ -134,6 +175,10 @@ class ApiSourceAdapter(abc.ABC):
                 return await self.fetch_raw(client, corridor, day)
             except Blocked:
                 raise
+            except RateLimited as exc:
+                if attempt == attempts - 1:
+                    raise
+                await asyncio.sleep(exc.retry_after)
             except (httpx.HTTPError, ValueError, KeyError):
                 if attempt == attempts - 1:
                     raise
@@ -142,7 +187,14 @@ class ApiSourceAdapter(abc.ABC):
 
     @staticmethod
     def _raise_if_blocked(resp: httpx.Response) -> None:
-        if resp.status_code in (403, 429) or (
+        # 429 means "slow down", not "go away" — distinct from a real block
+        # (403 / captcha) so the caller can retry instead of giving up on
+        # the whole source for this run.
+        if resp.status_code == 429:
+            raise RateLimited(
+                f"HTTP 429 from {resp.request.url.host}", retry_after=_parse_retry_after(resp)
+            )
+        if resp.status_code == 403 or (
             resp.status_code == 200
             and "captcha" in resp.text[:2000].lower()
         ):

@@ -34,6 +34,18 @@ class Blocked(RuntimeError):
     """Anti-bot / captcha / 403 detected — caller should trigger fallback."""
 
 
+class RateLimited(RuntimeError):
+    """HTTP 429 — the site is asking us to slow down, not refusing outright.
+    Distinct from Blocked: retrying after the honoured wait is expected to
+    succeed, so callers should back off and retry within their existing
+    attempt budget rather than giving up immediately like they do for a real
+    block (403 / captcha)."""
+
+    def __init__(self, message: str, retry_after: float) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
 @dataclass(slots=True)
 class SourceStatus:
     source: str
