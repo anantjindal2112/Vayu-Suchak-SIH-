@@ -108,6 +108,12 @@
   .topnav .tn-btn:focus-visible{ outline:2px solid var(--green); outline-offset:-2px; }
 
   .analytics{ display:none; flex:1; min-height:0; overflow-y:auto; flex-direction:column; gap:16px; padding:20px 24px; }
+  /* direct children must never flex-shrink — with min-height:0 on .panel
+     (inherited for its normal home inside a CSS-grid cell elsewhere) the
+     default flex-shrink:1 here would compress every panel toward zero once
+     total content exceeds the viewport, instead of the intended behaviour:
+     content overflows and .analytics scrolls. */
+  .analytics > *{ flex-shrink:0; }
   .app.view-analytics .stage{ display:none; }
   .app.view-analytics .analytics{ display:flex; }
 
@@ -175,6 +181,27 @@
   .an-cc-track .cc-fill.lo{ background:var(--green); } .an-cc-track .cc-fill.mid{ background:var(--amber); } .an-cc-track .cc-fill.hi{ background:var(--red); }
   .an-cc-track .cc-base{ position:absolute; top:-2px; bottom:-2px; width:1px; background:var(--text-dim); }
   .an-cc-row .cc-sub{ font-family:var(--font-mono); font-size:9.5px; color:var(--text-dim); margin-top:3px; }
+
+  .an-freq{ display:inline-flex; gap:2px; }
+  .an-freq button{
+    font-family:var(--font-mono); font-size:9.5px; font-weight:600; letter-spacing:.04em; text-transform:uppercase;
+    color:var(--text-dim); background:var(--surface-2); border:1px solid var(--border); border-radius:4px;
+    padding:3px 8px; cursor:pointer;
+  }
+  .an-freq button:hover{ color:var(--text); }
+  .an-freq button.on{ color:var(--green); border-color:rgba(63,185,80,.4); background:rgba(63,185,80,.08); }
+  .an-ts-legend{ display:flex; gap:18px; margin-bottom:10px; font-family:var(--font-mono); font-size:10px; color:var(--text-dim); }
+  .an-ts-legend i{ display:inline-block; width:14px; height:2px; margin-right:6px; vertical-align:middle; }
+  .an-ts-legend i:not(.dash){ background:var(--green); }
+  .an-ts-legend i.dash{ border-top:2px dashed var(--blue); width:14px; height:0; }
+  #anTsChart svg{ width:100%; height:260px; overflow:visible; }
+  #anTsChart .ts-grid{ stroke:var(--border); stroke-width:1; }
+  #anTsChart .ts-vayu{ fill:none; stroke:var(--green); stroke-width:2; }
+  #anTsChart .ts-cpi{ fill:none; stroke:var(--blue); stroke-width:1.5; stroke-dasharray:5 4; }
+  #anTsChart .ts-dot{ fill:var(--bg); stroke:var(--green); stroke-width:2; }
+  #anTsChart .ts-ylabel{ font-family:var(--font-mono); font-size:10px; fill:var(--text); text-anchor:end; font-variant-numeric:tabular-nums; }
+  #anTsChart .ts-xlabel{ font-family:var(--font-mono); font-size:9.5px; fill:var(--text-dim); text-anchor:middle; }
+  #anTsChart .ts-note{ font-family:var(--font-mono); font-size:10px; fill:var(--text-dim); }
 
   /* ---- DORMANT brand + console ----------------------------- */
   .brand-block{ text-align:center; }
@@ -1162,6 +1189,27 @@
 
   <!-- ================= ANALYTICS ================= -->
   <section class="analytics" id="analyticsView" aria-live="polite">
+    <!-- APIx time-series -->
+    <div class="panel">
+      <div class="eyebrow">
+        Airfare Price Index — time series
+        <span class="an-freq" id="anTsFreq">
+          <button type="button" data-freq="daily" class="on">Daily</button>
+          <button type="button" data-freq="weekly">Weekly</button>
+          <button type="button" data-freq="monthly">Monthly</button>
+        </span>
+        <span class="cbar-spacer"></span>
+        <span class="chip" id="anTsChip">—</span>
+      </div>
+      <div class="panel-body">
+        <div class="an-ts-legend">
+          <span><i style="background:var(--green)"></i>VAYU APIx (base 2022=100)</span>
+          <span><i class="dash" style="border-color:var(--blue)"></i>MoSPI CPI Air Fare (rebased to 2022=100)</span>
+        </div>
+        <div id="anTsChart"><div class="an-empty">loading…</div></div>
+      </div>
+    </div>
+
     <!-- Collection status -->
     <div>
       <div class="an-eyebrow">Collection status</div>
@@ -4487,6 +4535,7 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       loadRouteOptions();
       loadFareDecomposition();
       loadCarrierComparison();
+      loadTimeSeries('daily');
     }
   }
 
@@ -4720,6 +4769,129 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       </div>`;
     }).join('');
   }
+
+  /* ---- APIx time series + CPI overlay — the centerpiece ------------------
+     Two series on one date-scaled axis, both rebased to the SAME base
+     (2022=100): VAYU's own daily/weekly/monthly APIx (real Laspeyres, from
+     compute_point) and MoSPI's published CPI Air Fare (native base 2012=100,
+     rebased here using the real 2022 monthly average — the same base year
+     our own index freezes P0 at, so the two lines are honestly comparable,
+     not just visually overlaid). CPI lags real life by months; VAYU doesn't
+     — the gap between the two lines' right edges is real, not a bug. */
+  let cpiCache = null;
+  async function getRebasedCpi() {
+    if (cpiCache) return cpiCache;
+    try {
+      const r = await fetch(API + '/api/cpi', { cache: 'no-store' });
+      if (!r.ok) return (cpiCache = []);
+      const d = await r.json();
+      const af = d.air_fare || [];
+      const y2022 = af.filter((x) => x.month.startsWith('2022')).map((x) => x.index);
+      if (!y2022.length) return (cpiCache = []);
+      const base2022 = y2022.reduce((a, b) => a + b, 0) / y2022.length;
+      cpiCache = af.map((x) => ({
+        date: new Date(x.month + '-01T00:00:00Z'), value: (x.index / base2022) * 100, month: x.month,
+      }));
+    } catch (e) { cpiCache = []; }
+    return cpiCache;
+  }
+
+  function isoWeekToDate(s) {
+    const m = /^(\d{4})-W(\d{2})$/.exec(s || '');
+    if (!m) return null;
+    const year = +m[1], week = +m[2];
+    const simple = new Date(Date.UTC(year, 0, 1 + (week - 1) * 7));
+    const dow = simple.getUTCDay() || 7;
+    simple.setUTCDate(simple.getUTCDate() - dow + 1); // Monday of that ISO week
+    return simple;
+  }
+  function periodToDate(freq, period) {
+    if (freq === 'daily') return new Date(period + 'T00:00:00Z');
+    if (freq === 'weekly') return isoWeekToDate(period);
+    return new Date(period + '-01T00:00:00Z');
+  }
+
+  async function loadTimeSeries(freq) {
+    const box = document.getElementById('anTsChart');
+    const chip = document.getElementById('anTsChip');
+    let vayu = [];
+    try {
+      const r = await fetch(API + `/api/apix?scope=overall&freq=${freq}&limit=400`, { cache: 'no-store' });
+      if (r.ok) vayu = await r.json();
+    } catch (e) { /* chart shows the empty state below */ }
+
+    const vayuPts = vayu
+      .map((p) => ({ date: periodToDate(freq, p.period), value: p.index_value, period: p.period, n: p.n_quotes }))
+      .filter((p) => p.date && p.value != null)
+      .sort((a, b) => a.date - b.date);
+
+    if (!vayuPts.length) {
+      box.innerHTML = '<div class="an-empty">no computed index points yet — run the daily collector or an Execute Audit first</div>';
+      chip.textContent = '—';
+      return;
+    }
+
+    const cpiAll = await getRebasedCpi();
+    const cpiWindowed = cpiAll.slice(-24); // last 24 published months — the full 141-month history would swamp the chart
+    const domainStart = new Date(Math.min(
+      cpiWindowed.length ? cpiWindowed[0].date.getTime() : Infinity, vayuPts[0].date.getTime()));
+    const domainEnd = new Date(Math.max(
+      cpiWindowed.length ? cpiWindowed[cpiWindowed.length - 1].date.getTime() : -Infinity,
+      vayuPts[vayuPts.length - 1].date.getTime()));
+    chip.textContent = `${vayuPts.length} VAYU point${vayuPts.length === 1 ? '' : 's'}` +
+      (cpiWindowed.length ? ` · CPI last ${cpiWindowed.length}/${cpiAll.length} months` : ' · CPI unavailable');
+
+    const W = 720, H = 260, padL = 46, padR = 20, padT = 16, padB = 34;
+    const span = (domainEnd - domainStart) || 1;
+    const xPos = (d) => padL + ((d - domainStart) / span) * (W - padL - padR);
+    const allVals = [...vayuPts.map((p) => p.value), ...cpiWindowed.map((p) => p.value), 100];
+    const lo = Math.min(...allVals), hi = Math.max(...allVals);
+    const ySpan = (hi - lo) || 1;
+    const yPad = ySpan * 0.12;
+    const yMin = lo - yPad, yMax = hi + yPad;
+    const yPos = (v) => padT + (1 - (v - yMin) / (yMax - yMin)) * (H - padT - padB);
+
+    const gridLines = [0, 0.5, 1].map((t) => {
+      const yy = padT + t * (H - padT - padB);
+      const val = yMax - t * (yMax - yMin);
+      return `<line class="ts-grid" x1="${padL}" y1="${yy}" x2="${W - padR}" y2="${yy}"/>` +
+             `<text class="ts-ylabel" x="${padL - 8}" y="${yy + 3}">${val.toFixed(0)}</text>`;
+    }).join('');
+
+    const spanDays = span / 86400000;
+    const fmtTick = (d) => (spanDays < 60 ? d.toISOString().slice(5, 10) : d.toISOString().slice(0, 7));
+    const nTicks = 5;
+    const xLabels = Array.from({ length: nTicks }, (_, i) => {
+      const d = new Date(domainStart.getTime() + (i / (nTicks - 1)) * span);
+      return `<text class="ts-xlabel" x="${xPos(d).toFixed(1)}" y="${H - 10}">${fmtTick(d)}</text>`;
+    }).join('');
+
+    const cpiPath = cpiWindowed.length > 1
+      ? cpiWindowed.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xPos(p.date).toFixed(1)} ${yPos(p.value).toFixed(1)}`).join(' ')
+      : '';
+    const vayuPath = vayuPts.length > 1
+      ? vayuPts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xPos(p.date).toFixed(1)} ${yPos(p.value).toFixed(1)}`).join(' ')
+      : '';
+    const vayuDots = vayuPts.map((p) =>
+      `<circle class="ts-dot" cx="${xPos(p.date).toFixed(1)}" cy="${yPos(p.value).toFixed(1)}" r="4">` +
+      `<title>${esc(p.period)}: ${p.value.toFixed(2)} (n=${p.n})</title></circle>`
+    ).join('');
+    const soloNote = vayuPts.length === 1
+      ? `<text class="ts-note" x="${(xPos(vayuPts[0].date) + 10).toFixed(1)}" y="${(yPos(vayuPts[0].value) - 10).toFixed(1)}">first observation</text>`
+      : '';
+
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${gridLines}${xLabels}` +
+      (cpiPath ? `<path class="ts-cpi" d="${cpiPath}"/>` : '') +
+      (vayuPath ? `<path class="ts-vayu" d="${vayuPath}"/>` : '') +
+      `${vayuDots}${soloNote}</svg>`;
+  }
+
+  document.querySelectorAll('#anTsFreq button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#anTsFreq button').forEach((b) => b.classList.toggle('on', b === btn));
+      loadTimeSeries(btn.dataset.freq);
+    });
+  });
 })();
 </script>
 
