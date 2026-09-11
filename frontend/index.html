@@ -91,6 +91,52 @@
   .app.is-live .status-strip{ display:grid; }
   .app.is-live .live-main{ display:grid; }
 
+  /* ================= TOP NAV — persistent across is-live / DORMANT ==
+     switches between the Execute-Audit console (.stage) and the
+     Analytics section (.analytics); independent of the audit run state. */
+  .topnav{
+    height:32px; flex-shrink:0; background:var(--surface); border-bottom:1px solid var(--border);
+    display:flex; align-items:stretch; gap:2px; padding:0 16px;
+  }
+  .topnav .tn-btn{
+    font-family:var(--font-mono); font-size:11px; font-weight:600; letter-spacing:.05em;
+    text-transform:uppercase; color:var(--text-dim); background:none; border:none;
+    padding:0 10px; cursor:pointer; border-bottom:2px solid transparent;
+  }
+  .topnav .tn-btn:hover{ color:var(--text); }
+  .topnav .tn-btn.active{ color:var(--green); border-bottom-color:var(--green); }
+  .topnav .tn-btn:focus-visible{ outline:2px solid var(--green); outline-offset:-2px; }
+
+  .analytics{ display:none; flex:1; min-height:0; overflow-y:auto; flex-direction:column; gap:16px; padding:20px 24px; }
+  .app.view-analytics .stage{ display:none; }
+  .app.view-analytics .analytics{ display:flex; }
+
+  .an-eyebrow{ font-family:var(--font-mono); font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--text-dim); }
+  .an-tiles{ display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; }
+  .an-tile{ background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:11px 13px; }
+  .an-tile .t-label{ font-family:var(--font-mono); font-size:9px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--text-dim); }
+  .an-tile .t-value{ font-family:var(--font-mono); font-size:21px; color:var(--text); margin-top:3px; font-variant-numeric:tabular-nums; }
+  .an-tile .t-sub{ font-family:var(--font-mono); font-size:10px; color:var(--text-dim); margin-top:3px; }
+  .an-tile.warn .t-value{ color:var(--amber); }
+  .an-tile.ok .t-value{ color:var(--green); }
+
+  .an-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+  @media (max-width:1100px){ .an-grid{ grid-template-columns:1fr; } }
+  .an-bars{ display:flex; flex-direction:column; gap:7px; }
+  .an-bar-row{ display:grid; grid-template-columns:64px 1fr 34px; align-items:center; gap:8px; font-family:var(--font-mono); font-size:11px; }
+  .an-bar-row .lbl{ color:var(--text-dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .an-bar-row .track{ height:6px; background:var(--surface-2); border-radius:3px; overflow:hidden; }
+  .an-bar-row .fill{ height:100%; background:var(--blue); border-radius:3px; transition:width .4s var(--ease); }
+  .an-bar-row .n{ text-align:right; color:var(--text); font-variant-numeric:tabular-nums; }
+
+  .an-runs{ width:100%; border-collapse:collapse; font-family:var(--font-mono); font-size:11px; }
+  .an-runs th{ text-align:left; color:var(--text-dim); font-weight:600; font-size:9px; letter-spacing:.06em; text-transform:uppercase; padding:5px 8px; border-bottom:1px solid var(--border); }
+  .an-runs td{ padding:6px 8px; border-bottom:1px solid var(--border); color:var(--text); font-variant-numeric:tabular-nums; }
+  .an-runs tr:last-child td{ border-bottom:none; }
+  .an-runs .st-ok{ color:var(--green); }
+  .an-runs .st-fail{ color:var(--red); }
+  .an-empty{ color:var(--text-dim); font-family:var(--font-mono); font-size:12px; padding:26px 10px; text-align:center; }
+
   /* ---- DORMANT brand + console ----------------------------- */
   .brand-block{ text-align:center; }
   .wordmark{ font-size:34px; font-weight:700; letter-spacing:-0.02em; }
@@ -1052,6 +1098,46 @@
   <div class="ticker">
     <div class="ticker-track" id="tickerTrack"><!-- F7 fills this (x2 for a seamless loop) --></div>
   </div>
+
+  <!-- ================= TOP NAV — persistent, independent of DORMANT/LIVE run state ================= -->
+  <nav class="topnav" id="topnav" aria-label="View">
+    <button class="tn-btn active" id="tnAudit" data-view="audit" type="button" aria-pressed="true">Live Audit</button>
+    <button class="tn-btn" id="tnAnalytics" data-view="analytics" type="button" aria-pressed="false">Analytics</button>
+  </nav>
+
+  <!-- ================= ANALYTICS ================= -->
+  <section class="analytics" id="analyticsView" aria-live="polite">
+    <!-- Collection status -->
+    <div>
+      <div class="an-eyebrow">Collection status</div>
+      <div class="an-tiles" id="anStatusTiles" style="margin-top:8px;">
+        <div class="an-empty" style="grid-column:1/-1;">loading…</div>
+      </div>
+    </div>
+    <div class="an-grid">
+      <div class="panel">
+        <div class="eyebrow">By source <span class="chip" id="anSrcChip">—</span></div>
+        <div class="panel-body"><div class="an-bars" id="anBySource"></div></div>
+      </div>
+      <div class="panel">
+        <div class="eyebrow">By carrier <span class="chip" id="anCarChip">—</span></div>
+        <div class="panel-body"><div class="an-bars" id="anByCarrier"></div></div>
+      </div>
+      <div class="panel">
+        <div class="eyebrow">By window (APW) <span class="chip" id="anWinChip">—</span></div>
+        <div class="panel-body"><div class="an-bars" id="anByWindow"></div></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="eyebrow">Recent collector runs</div>
+      <div class="panel-body" style="padding:0;overflow:auto;">
+        <table class="an-runs" id="anRunsTable">
+          <thead><tr><th>Started</th><th>Trigger</th><th>Routes</th><th>Quotes</th><th>Status</th></tr></thead>
+          <tbody><tr><td colspan="5" class="an-empty">loading…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
 
   <!-- ================= STAGE ================= -->
   <main class="stage">
@@ -4240,6 +4326,103 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
   const boot = () => { loadCorridors(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
+})();
+
+/* ============================================================
+   ANALYTICS — top-nav switch + panels reading the collector's
+   already-collected data (fare_quotes / index_engine), independent
+   of the Execute-Audit console below it. Panel 1: collection status
+   (/api/collector/status). Later panels (APIx time-series, elasticity,
+   fare-decomposition, carrier comparison, heatmap, back-test) hang off
+   the same nav — this module grows, the nav doesn't change shape.
+   ============================================================ */
+(function () {
+  const API = '';
+  const topnav = document.getElementById('topnav');
+  const analyticsView = document.getElementById('analyticsView');
+  const app = document.getElementById('app');
+  let loaded = false;
+
+  function setView(view) {
+    app.classList.toggle('view-analytics', view === 'analytics');
+    topnav.querySelectorAll('.tn-btn').forEach((b) => {
+      const on = b.dataset.view === view;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    if (view === 'analytics' && !loaded) { loaded = true; loadCollectionStatus(); }
+  }
+
+  topnav.addEventListener('click', (e) => {
+    const btn = e.target.closest('.tn-btn');
+    if (btn) setView(btn.dataset.view);
+  });
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function barRows(counts, total) {
+    const entries = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
+    if (!entries.length) return '<div class="an-empty">no data yet</div>';
+    return entries.map(([k, n]) => {
+      const pct = total ? Math.round((100 * n) / total) : 0;
+      return `<div class="an-bar-row"><span class="lbl" title="${esc(k)}">${esc(k)}</span>` +
+             `<span class="track"><span class="fill" style="width:${pct}%"></span></span>` +
+             `<span class="n">${n}</span></div>`;
+    }).join('');
+  }
+
+  function fmtTs(iso) {
+    if (!iso) return '—';
+    try { return new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+    catch (e) { return iso; }
+  }
+
+  async function loadCollectionStatus() {
+    const tiles = document.getElementById('anStatusTiles');
+    const srcEl = document.getElementById('anBySource'), srcChip = document.getElementById('anSrcChip');
+    const carEl = document.getElementById('anByCarrier'), carChip = document.getElementById('anCarChip');
+    const winEl = document.getElementById('anByWindow'), winChip = document.getElementById('anWinChip');
+    const runsBody = document.querySelector('#anRunsTable tbody');
+
+    let d;
+    try {
+      const r = await fetch(API + '/api/collector/status', { cache: 'no-store' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      d = await r.json();
+    } catch (e) {
+      tiles.innerHTML = `<div class="an-empty" style="grid-column:1/-1;">collector status unavailable — ${esc(e.message || e)}</div>`;
+      runsBody.innerHTML = '<tr><td colspan="5" class="an-empty">—</td></tr>';
+      return;
+    }
+
+    const days = d.days_toward_backtest || 0;
+    const latest = d.latest || {};
+    const latestTotal = Object.values(latest.by_source || {}).reduce((a, b) => a + b, 0);
+
+    tiles.innerHTML = [
+      { label: 'Total quotes', value: (d.total_quotes || 0).toLocaleString('en-IN'), sub: 'all-time, fare_quotes' },
+      { label: 'Routes covered', value: d.routes || 0, sub: 'distinct routes seen' },
+      { label: 'Carriers covered', value: d.carriers || 0, sub: '6E/AI/QP/SG/IX + more' },
+      { label: 'Back-test days', value: `${days}/30`, sub: days < 30 ? 'still collecting' : 'ready', cls: days < 30 ? 'warn' : 'ok' },
+      { label: 'Latest run', value: d.latest_date || '—', sub: (latest.sold_out || 0) + ' sold-out that day' },
+    ].map((t) => `<div class="an-tile ${t.cls || ''}"><div class="t-label">${esc(t.label)}</div>` +
+                  `<div class="t-value">${esc(t.value)}</div><div class="t-sub">${esc(t.sub)}</div></div>`).join('');
+
+    srcEl.innerHTML = barRows(latest.by_source, latestTotal);
+    srcChip.textContent = d.latest_date || '—';
+    carEl.innerHTML = barRows(latest.by_carrier, latestTotal);
+    carChip.textContent = d.latest_date || '—';
+    winEl.innerHTML = barRows(latest.by_window, latestTotal);
+    winChip.textContent = d.latest_date || '—';
+
+    const runs = d.recent_runs || [];
+    runsBody.innerHTML = runs.length ? runs.map((r) => {
+      const ok = r.status === 'ok';
+      return `<tr><td>${fmtTs(r.started_at)}</td><td>${esc(r.trigger || '—')}</td>` +
+             `<td>${r.routes_count ?? '—'}</td><td>${r.quotes_written ?? '—'}</td>` +
+             `<td class="${ok ? 'st-ok' : 'st-fail'}">${esc(r.status || '—')}</td></tr>`;
+    }).join('') : '<tr><td colspan="5" class="an-empty">no collector runs recorded yet</td></tr>';
+  }
 })();
 </script>
 
