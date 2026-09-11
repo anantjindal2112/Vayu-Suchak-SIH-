@@ -385,7 +385,9 @@
   /* ---- Index History chart (built from each completed run) --- */
   const CW = 300, CH = 100, PAD = 10, TOP = 12, BOT = 84;
   const histSvg = document.getElementById('histSvg');
-  const hLine   = document.getElementById('historyLine');
+  const hLine   = document.getElementById('historyLine');   // retired: superseded by hSegs (kept so nothing 404s on it)
+  const hSegs   = document.getElementById('histSegs');
+  const hSegLabels = document.getElementById('histSegLabels');
   const cpiLine = document.getElementById('cpiLine');
   const hDots   = document.getElementById('histDots');
   const hPen    = document.getElementById('chartPen');
@@ -434,8 +436,9 @@
 
   function drawHistoryChart(animate) {
     const n = history.length;
-    hChip.textContent = n + (n === 1 ? ' run' : ' runs');
-    if (!n) { hLine.style.opacity = 0; cpiLine.setAttribute('points', ''); hDots.innerHTML = ''; hPen.style.opacity = 0; if (hSolo) { hSolo.style.opacity = 0; hSolo.classList.remove('on'); } hNote.style.opacity = 1; hNote.textContent = 'awaiting first audit'; return; }
+    const corridorCount = new Set(history.map((h) => h.corr)).size;
+    hChip.textContent = n + (n === 1 ? ' run' : ' runs') + (corridorCount > 1 ? ` · ${corridorCount} corridors` : '');
+    if (!n) { hLine.style.opacity = 0; hSegs.innerHTML = ''; hSegLabels.innerHTML = ''; cpiLine.setAttribute('points', ''); hDots.innerHTML = ''; hPen.style.opacity = 0; if (hSolo) { hSolo.style.opacity = 0; hSolo.classList.remove('on'); } hNote.style.opacity = 1; hNote.textContent = 'awaiting first audit'; return; }
 
     // real CPI air-fare line (2022 = 100), drawn full-width as context
     const cpiVals = cpiSeries.map((p) => p.v);
@@ -468,31 +471,73 @@
       cpiLine.setAttribute('points', ''); cpiLine.style.opacity = '0';
     }
 
-    const vayuPts = history.map((h, i) => `${X(i).toFixed(1)},${Y(h.idx).toFixed(1)}`).join(' ');
     hDots.innerHTML = history.map((h, i) =>
       `<circle ${animate && i === n - 1 ? 'class="pop" ' : ''}cx="${X(i).toFixed(1)}" cy="${Y(h.idx).toFixed(1)}" r="${i === n - 1 ? 2.6 : 1.7}" fill="#3fb950" ` +
       `data-run="${i + 1}" data-idx="${h.idx.toFixed(2)}" data-corr="${h.corr.replace('-', '–')}"/>`).join('');
     hPen.setAttribute('cx', X(n - 1)); hPen.setAttribute('cy', Y(history[n - 1].idx)); hPen.style.opacity = 1;
 
+    // Each corridor's index is scaled to ITS OWN 2022 base fare, not one shared
+    // national number — a DEL-BOM run and a CCU-DEL run are not two samples of
+    // the same series. So the line is drawn in same-corridor segments only:
+    // a corridor switch breaks the line rather than being plotted as if the
+    // index itself moved. hLine (the old single full-width polyline) is retired.
+    hLine.style.opacity = 0;
+    const segments = [];
+    history.forEach((h, i) => {
+      if (i > 0 && h.corr === history[i - 1].corr) segments[segments.length - 1].push(i);
+      else segments.push([i]);
+    });
+    const lastSeg = segments[segments.length - 1];
+
     if (n === 1) {
-      hLine.style.opacity = 0;
       hNote.textContent = `first observation · ${history[0].idx.toFixed(2)}`;
       hNote.style.opacity = 1;
       if (hSolo) { hSolo.setAttribute('cx', X(0)); hSolo.setAttribute('cy', Y(history[0].idx)); hSolo.style.opacity = 1; hSolo.classList.toggle('on', !reduce); }
+    } else if (lastSeg.length === 1) {
+      // the newest run started a corridor with no prior point this session —
+      // same "nothing to connect yet" treatment as the very first observation
+      hNote.textContent = `first ${history[n - 1].corr.replace('-', '–')} observation · ${history[n - 1].idx.toFixed(2)}`;
+      hNote.style.opacity = 1;
+      if (hSolo) { hSolo.setAttribute('cx', X(n - 1)); hSolo.setAttribute('cy', Y(history[n - 1].idx)); hSolo.style.opacity = 1; hSolo.classList.toggle('on', !reduce); }
     } else {
       hNote.style.opacity = 0;
       if (hSolo) { hSolo.style.opacity = 0; hSolo.classList.remove('on'); }
-      hLine.setAttribute('points', vayuPts);
-      hLine.style.opacity = 1;
-      if (animate && !reduce && !document.hidden) {
-        const len = hLine.getTotalLength();
-        hLine.style.transition = 'none';
-        hLine.style.strokeDasharray = len; hLine.style.strokeDashoffset = len;
-        void hLine.getBoundingClientRect();
-        hLine.style.transition = 'stroke-dashoffset 520ms ease-out';
-        hLine.style.strokeDashoffset = 0;
-      } else {
-        hLine.style.strokeDasharray = ''; hLine.style.strokeDashoffset = '';
+    }
+
+    hSegs.innerHTML = segments.filter((s) => s.length > 1).map((s) =>
+      `<polyline points="${s.map((i) => `${X(i).toFixed(1)},${Y(history[i].idx).toFixed(1)}`).join(' ')}" ` +
+      `fill="none" stroke="#3fb950" stroke-width="2"/>`).join('');
+
+    // corridor tag under each segment (HTML overlay, not SVG text — the chart's
+    // viewBox is non-uniformly scaled so SVG <text> would distort). Positioned
+    // off histSvg's own rendered box, not hSegLabels' positioning parent
+    // (.viz-body), which is taller than the svg alone — it also holds the
+    // legend row below the chart, so a naive %-of-parent placement bled down
+    // into the legend text instead of sitting at the chart's own bottom edge.
+    const wrapBox = hSegLabels.getBoundingClientRect();
+    const svgBox = histSvg.getBoundingClientRect();
+    const svgLeftPct = ((svgBox.left - wrapBox.left) / wrapBox.width) * 100;
+    const svgWidthPct = (svgBox.width / wrapBox.width) * 100;
+    const svgTopPct = ((svgBox.top - wrapBox.top) / wrapBox.height) * 100;
+    const svgHeightPct = (svgBox.height / wrapBox.height) * 100;
+    hSegLabels.innerHTML = segments.map((s) => {
+      const mid = s[Math.floor(s.length / 2)];
+      const left = (svgLeftPct + (X(mid) / CW) * svgWidthPct).toFixed(1);
+      const top = (svgTopPct + (94 / CH) * svgHeightPct).toFixed(1);
+      return `<span style="position:absolute;left:${left}%;top:${top}%;transform:translateX(-50%);` +
+        `font-family:var(--font-mono);font-size:7px;color:var(--text-dim);opacity:.6;white-space:nowrap;">` +
+        `${history[mid].corr.replace('-', '–')}</span>`;
+    }).join('');
+
+    if (animate && !reduce && !document.hidden && lastSeg.length > 1) {
+      const segEl = hSegs.lastElementChild;
+      if (segEl) {
+        const len = segEl.getTotalLength();
+        segEl.style.transition = 'none';
+        segEl.style.strokeDasharray = len; segEl.style.strokeDashoffset = len;
+        void segEl.getBoundingClientRect();
+        segEl.style.transition = 'stroke-dashoffset 520ms ease-out';
+        segEl.style.strokeDashoffset = 0;
       }
     }
     hPen.classList.remove('draw'); void hPen.getBoundingClientRect(); hPen.classList.add('draw');

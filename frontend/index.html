@@ -372,12 +372,14 @@
               <line id="baseLine" x1="0" y1="70" x2="300" y2="70" stroke="#30363d" stroke-width="0.6" stroke-dasharray="1 3"/>
               <polyline id="cpiLine" points="" fill="none" stroke="#58a6ff" stroke-width="1.3" stroke-dasharray="4 3" style="opacity:.7"/>
               <polyline id="historyLine" points="" fill="none" stroke="#3fb950" stroke-width="2" style="opacity:0"/>
+              <g id="histSegs"></g>
               <circle id="histSolo" cx="150" cy="50" r="3" fill="none" stroke="#3fb950" stroke-width="1.2" style="opacity:0"/>
               <g id="histDots"></g>
               <circle id="chartPen" cx="150" cy="50" r="3" fill="#3fb950" style="opacity:0"/>
             </svg>
             <span id="chartNote" style="position:absolute;left:12px;top:10px;font-family:var(--font-mono);font-size:9.5px;color:var(--text-dim);opacity:1;transition:opacity .3s;">awaiting first audit</span>
             <span id="baseTag" style="position:absolute;right:6px;top:24px;font-family:var(--font-mono);font-size:8px;color:var(--text-dim);opacity:.6;">100</span>
+            <div id="histSegLabels" style="position:absolute;inset:0;pointer-events:none;"></div>
             <div class="hist-tip" id="chartTip"></div>
             <div class="viz-legend">
               <span class="k"><span class="swatch"></span> VAYU index</span>

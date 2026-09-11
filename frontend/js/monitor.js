@@ -762,11 +762,22 @@
       g += T(ml - 6, Y(v) + 3, v.toFixed(1), { a: 'end', s: 8, fill: RC.sub });
     }
     if (100 >= lo && 100 <= hi) { g += L(ml, Y(100), W - mr, Y(100), { stroke: RC.base, sw: 1, dash: '4 3' }); g += T(W - mr + 4, Y(100) + 3, 'base 100', { s: 8, fill: RC.base }); }
-    if (hist.length > 1) g += `<polyline points="${hist.map((h, i) => X(i).toFixed(1) + ',' + Y(h.idx).toFixed(1)).join(' ')}" fill="none" stroke="${RC.idx}" stroke-width="1.8"/>`;
+    // each corridor's index is scaled to its own base fare, not one shared
+    // national number, so the line only connects consecutive runs of the SAME
+    // corridor — a corridor switch breaks it rather than reading as a real move.
+    const segs = [];
+    hist.forEach((h, i) => {
+      if (i > 0 && h.corr === hist[i - 1].corr) segs[segs.length - 1].push(i);
+      else segs.push([i]);
+    });
+    segs.filter((s) => s.length > 1).forEach((s) => {
+      g += `<polyline points="${s.map((i) => X(i).toFixed(1) + ',' + Y(hist[i].idx).toFixed(1)).join(' ')}" fill="none" stroke="${RC.idx}" stroke-width="1.8"/>`;
+    });
     hist.forEach((h, i) => {
       g += `<circle cx="${X(i).toFixed(1)}" cy="${Y(h.idx).toFixed(1)}" r="3" fill="${RC.idx}"/>`;
       g += T(X(i), Y(h.idx) - 7, h.idx.toFixed(2), { a: 'middle', s: 8, fill: RC.idx, w: 700 });
       g += T(X(i), mt + ph + 13, 'run ' + (i + 1), { a: 'middle', s: 7, fill: RC.sub });
+      g += T(X(i), mt + ph + 23, (h.corr || '').replace('-', '–'), { a: 'middle', s: 7, fill: RC.sub });
     });
     g += L(ml, mt + ph, W - mr, mt + ph, { stroke: RC.axis });
     return svg(W, H, g);
@@ -939,7 +950,7 @@
 
       <section>
         <h2>6 · Session index history <span class="h-note">${hist.length} completed run(s)</span></h2>
-        ${hist.length ? `<div class="r-chart">${chartHistory(hist)}<div class="cap">VAYU index per completed audit this session, each point labelled. Dashed: base = 100. The dashboard's Index History panel overlays the live MoSPI CPI air-fare series.</div></div>
+        ${hist.length ? `<div class="r-chart">${chartHistory(hist)}<div class="cap">VAYU index per completed audit this session, each point labelled with its corridor. The line only connects consecutive runs of the same corridor — each index is scaled to its own base fare, so a corridor switch breaks the line rather than reading as a real move. Dashed: base = 100. The dashboard's Index History panel overlays the live MoSPI CPI air-fare series.</div></div>
         <table style="margin-top:6px;">
           <thead><tr><th>run</th><th>corridor</th><th class="num">index</th><th class="num">ex-festival</th><th class="num">Δ prev</th></tr></thead>
           <tbody>${hist.map((h, i) => `<tr><td>${i + 1}</td><td>${esc((h.corr || r.corridor).replace('-', '–'))}</td><td class="num">${h.idx.toFixed(2)}</td><td class="num">${h.exf.toFixed(2)}</td><td class="num">${i ? ((h.idx - hist[i - 1].idx) >= 0 ? '+' : '') + (h.idx - hist[i - 1].idx).toFixed(2) : '—'}</td></tr>`).join('')}</tbody>

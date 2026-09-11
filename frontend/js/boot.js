@@ -176,6 +176,12 @@
     // The mode-toggle button (below) switches to cache — today's already-
     // collected snapshot, zero network load on any live source — for
     // testing/demo runs where you don't want to hit real sites again.
+    // ?mode=auto is the third, unexposed option: live scrape, but if fewer
+    // than ingest_min_fares come back it silently tops up from Travelpayouts
+    // then same-day cache (backend already supports this — pipeline/ingest.py
+    // fetch_fares — it just wasn't reachable from the UI before). Per-source
+    // status still reports honestly either way; only the "is the run usable"
+    // floor gets a safety net. Use it if a source flakes mid-demo.
     // ?mode= in the URL still overrides both, for quick manual checks.
     const mode = new URLSearchParams(location.search).get('mode')
               || localStorage.getItem('vsMode') || 'live';
@@ -199,7 +205,7 @@
     if (srcBadge) {
       const bd = srcBadge.querySelector('.bdot'); if (bd) bd.className = 'bdot scrape';
       const t = srcBadge.querySelector('.src-txt');
-      if (t) t.textContent = mode === 'cache' ? 'cache snapshot' : 'live scrape';
+      if (t) t.textContent = mode === 'cache' ? 'cache snapshot' : mode === 'auto' ? 'live scrape (auto top-up)' : 'live scrape';
     }
 
     const fresh = !(hasRun && app.classList.contains('is-live'));
@@ -237,7 +243,7 @@
     const done = await new Promise((resolve) => {
       const q = new URLSearchParams({
         corridor: s.corridor, start: s.start, end: s.end,
-        k_factor: s.kFactor, mode: mode === 'cache' ? 'cache' : 'live',
+        k_factor: s.kFactor, mode: (mode === 'cache' || mode === 'auto') ? mode : 'live',
       });
       let es;
       try { es = new EventSource('/api/execute-audit?' + q); }
