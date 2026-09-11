@@ -157,6 +157,14 @@
   .an-fd-bar .fd-other{ background:var(--text-dim); }
   .an-fd-row .fd-sources{ font-family:var(--font-mono); font-size:9.5px; color:var(--text-dim); margin-top:3px; }
 
+  #anElChart svg{ width:100%; height:220px; overflow:visible; }
+  #anElChart .el-grid{ stroke:var(--border); stroke-width:1; }
+  #anElChart .el-line{ fill:none; stroke:var(--blue); stroke-width:2; }
+  #anElChart .el-dot{ fill:var(--bg); stroke:var(--blue); stroke-width:2; }
+  #anElChart .el-xlabel{ font-family:var(--font-mono); font-size:10px; fill:var(--text-dim); text-anchor:middle; }
+  #anElChart .el-ylabel{ font-family:var(--font-mono); font-size:10px; fill:var(--text); text-anchor:middle; font-variant-numeric:tabular-nums; }
+  #anElChart .el-nlabel{ font-family:var(--font-mono); font-size:9px; fill:var(--text-dim); text-anchor:middle; }
+
   /* ---- DORMANT brand + console ----------------------------- */
   .brand-block{ text-align:center; }
   .wordmark{ font-size:34px; font-weight:700; letter-spacing:-0.02em; }
@@ -1191,6 +1199,19 @@
           <span><i style="background:var(--text-dim)"></i>other</span>
         </div>
         <div class="an-fd-rows" id="anFdRows"><div class="an-empty">loading…</div></div>
+      </div>
+    </div>
+
+    <!-- Lead-time elasticity -->
+    <div class="panel">
+      <div class="eyebrow">
+        Lead-time elasticity
+        <select id="anElRoute" class="an-select"></select>
+        <span class="cbar-spacer"></span>
+        <span class="chip" id="anElChip">—</span>
+      </div>
+      <div class="panel-body">
+        <div id="anElChart"><div class="an-empty">loading…</div></div>
       </div>
     </div>
   </section>
@@ -4524,19 +4545,27 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
 
   /* ---- Fare decomposition — base/tax/UDF/convenience/other per carrier --- */
   const fdSelect = document.getElementById('anFdRoute');
+  const elSelect = document.getElementById('anElRoute');
 
   async function loadRouteOptions() {
     try {
       const r = await fetch(API + '/api/routes', { cache: 'no-store' });
       if (!r.ok) return;
       const d = await r.json();
-      (d.routes || []).slice().sort().forEach((rt) => {
+      const sorted = (d.routes || []).slice().sort();
+      sorted.forEach((rt) => {
         const o = document.createElement('option'); o.value = rt; o.textContent = rt;
         fdSelect.appendChild(o);
       });
-    } catch (e) { /* select just stays "All routes" */ }
+      sorted.forEach((rt) => {
+        const o = document.createElement('option'); o.value = rt; o.textContent = rt;
+        elSelect.appendChild(o);
+      });
+      if (sorted.length) { elSelect.value = sorted.includes('DEL-BOM') ? 'DEL-BOM' : sorted[0]; loadElasticity(); }
+    } catch (e) { /* selects just stay empty / "All routes" */ }
   }
   fdSelect.addEventListener('change', () => loadFareDecomposition());
+  elSelect.addEventListener('change', () => loadElasticity());
 
   const fmtMoney = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
 
@@ -4581,6 +4610,56 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
         ` · via ${esc((c.sources || []).join(', '))}</div>
       </div>`;
     }).join('');
+  }
+
+  /* ---- Lead-time elasticity — avg fare by advance-purchase window ------- */
+  async function loadElasticity() {
+    const box = document.getElementById('anElChart');
+    const chip = document.getElementById('anElChip');
+    const route = elSelect.value;
+    if (!route) { box.innerHTML = '<div class="an-empty">no routes yet</div>'; return; }
+    let d;
+    try {
+      const r = await fetch(API + '/api/elasticity/' + encodeURIComponent(route), { cache: 'no-store' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      d = await r.json();
+    } catch (e) {
+      box.innerHTML = `<div class="an-empty">elasticity unavailable — ${esc(e.message || e)}</div>`;
+      chip.textContent = '—';
+      return;
+    }
+    const curve = d.curve || [];
+    const totalN = curve.reduce((a, p) => a + (p.n || 0), 0);
+    chip.textContent = totalN ? `${totalN} quotes` : '—';
+    if (curve.length < 2) {
+      box.innerHTML = `<div class="an-empty">not enough advance-purchase windows collected yet for ${esc(route)} — need at least 2, have ${curve.length}</div>`;
+      return;
+    }
+
+    const W = 640, H = 220, padL = 56, padR = 20, padT = 16, padB = 30;
+    const fares = curve.map((p) => p.avg_fare);
+    const lo = Math.min(...fares), hi = Math.max(...fares);
+    const span = (hi - lo) || 1;
+    const yPad = span * 0.15;
+    const yMin = lo - yPad, yMax = hi + yPad;
+    const x = (i) => padL + (i / (curve.length - 1)) * (W - padL - padR);
+    const y = (v) => padT + (1 - (v - yMin) / (yMax - yMin)) * (H - padT - padB);
+
+    const gridLines = [0, 0.5, 1].map((t) => {
+      const yy = padT + t * (H - padT - padB);
+      const val = yMax - t * (yMax - yMin);
+      return `<line class="el-grid" x1="${padL}" y1="${yy}" x2="${W - padR}" y2="${yy}"/>` +
+             `<text class="el-ylabel" x="${padL - 30}" y="${yy + 3}">${fmtMoney(val)}</text>`;
+    }).join('');
+
+    const linePath = curve.map((p, i) => `${i === 0 ? 'M' : 'L'} ${x(i).toFixed(1)} ${y(p.avg_fare).toFixed(1)}`).join(' ');
+    const dots = curve.map((p, i) =>
+      `<circle class="el-dot" cx="${x(i).toFixed(1)}" cy="${y(p.avg_fare).toFixed(1)}" r="4"><title>${esc(p.window)}: ${fmtMoney(p.avg_fare)} (n=${p.n})</title></circle>` +
+      `<text class="el-xlabel" x="${x(i).toFixed(1)}" y="${H - 8}">${esc(p.window)}</text>` +
+      `<text class="el-nlabel" x="${x(i).toFixed(1)}" y="${y(p.avg_fare) - 12}">n=${p.n}</text>`
+    ).join('');
+
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${gridLines}<path class="el-line" d="${linePath}"/>${dots}</svg>`;
   }
 })();
 </script>
