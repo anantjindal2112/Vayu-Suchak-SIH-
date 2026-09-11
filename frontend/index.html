@@ -472,6 +472,8 @@
   .cline .tag.t-ingest{ color:var(--blue); }
   .cline .tag.t-festival{ color:var(--amber); }
   .cline .tag.t-iqr{ color:var(--amber); }
+  .cline .tag.t-integrity{ color:var(--amber); }
+  .cline .tag.t-nowcast{ color:var(--blue); }
   .cline .tag.t-laspeyres{ color:var(--green); }
   .cline .tag.t-db{ color:var(--blue); }
   .cline .msg{ color:var(--text); }
@@ -787,6 +789,8 @@
   .srow.cache .sdot{ background:var(--text-dim); }
   .srow.block .sdot{ background:var(--red); }
   .srow.block .sname{ color:var(--red); }
+  .srow.verifying .sdot{ background:var(--blue); animation:dotPulse 1.1s ease-in-out infinite; }
+  .srow.verifying .stag{ color:var(--blue); border-color:rgba(88,166,255,.3); }
   .srow .stag{ font-size:8.5px; padding:0 5px; border-radius:20px; border:1px solid var(--border); }
   .srow.live  .stag{ color:var(--green); border-color:rgba(63,185,80,.3); }
   .srow.slow  .stag{ color:var(--amber); border-color:rgba(210,153,34,.3); }
@@ -1083,13 +1087,13 @@
       <div class="field">
         <label>Date range <span class="dr-span" id="drSpan">30 days</span></label>
         <div class="daterange">
-          <input type="date" id="dFrom" value="2026-11-01">
+          <input type="date" id="dFrom">
           <span class="dr-sep">→</span>
-          <input type="date" id="dTo" value="2026-11-30">
+          <input type="date" id="dTo">
         </div>
         <div class="dr-presets">
           <button type="button" class="dr-chip" data-preset="diwali">Diwali ±7d</button>
-          <button type="button" class="dr-chip on" data-preset="nov">Nov 2026</button>
+          <button type="button" class="dr-chip" data-preset="nov">Nov 2026</button>
           <button type="button" class="dr-chip" data-preset="q4">Q4 2026</button>
         </div>
       </div>
@@ -1114,7 +1118,7 @@
 
     <!-- LIVE status strip -->
     <div class="status-strip lv">
-      <div class="tile"><span class="t-label">Stages</span><span class="t-value"><span class="t-num" data-tile="nodes">0</span><span class="u">/5</span></span></div>
+      <div class="tile"><span class="t-label">Stages</span><span class="t-value"><span class="t-num" data-tile="nodes">0</span><span class="u">/7</span></span></div>
       <div class="tile"><span class="t-label">Scrape RTT</span><span class="t-value"><span class="t-num" data-tile="latency" data-dec="1">·</span><span class="u"> s</span></span></div>
       <div class="tile"><span class="t-label">Throughput</span><span class="t-value"><span class="t-num" data-tile="throughput">·</span><span class="u"> rec/s</span></span></div>
       <div class="tile"><span class="t-label">Queue</span><span class="t-value"><span class="t-num" data-tile="queue">·</span></span></div>
@@ -1141,16 +1145,18 @@
 
       <!-- pipeline + source health -->
       <section class="panel">
-        <div class="eyebrow">Pipeline <span class="chip">5 stages</span></div>
+        <div class="eyebrow">Pipeline <span class="chip">7 stages</span></div>
         <div class="panel-body">
           <div class="pipeline">
             <div class="pnode idle"><span class="conn"><i></i><b></b></span><div class="marker"><span class="num">1</span><svg viewBox="0 0 32 32"><path class="chk" d="M9 17l5 5 9-11"/></svg></div><div><div class="p-label">INGEST</div><div class="p-sub">idle</div></div></div>
             <div class="pnode idle"><span class="conn"><i></i><b></b></span><div class="marker"><span class="num">2</span><svg viewBox="0 0 32 32"><path class="chk" d="M9 17l5 5 9-11"/></svg></div><div><div class="p-label">FESTIVAL</div><div class="p-sub">idle</div></div></div>
             <div class="pnode idle"><span class="conn"><i></i><b></b></span><div class="marker"><span class="num">3</span><svg viewBox="0 0 32 32"><path class="chk" d="M9 17l5 5 9-11"/></svg></div><div><div class="p-label">IQR</div><div class="p-sub">idle</div></div></div>
-            <div class="pnode idle"><span class="conn"><i></i><b></b></span><div class="marker"><span class="num">4</span><svg viewBox="0 0 32 32"><path class="chk" d="M9 17l5 5 9-11"/></svg></div><div><div class="p-label">LASPEYRES</div><div class="p-sub">idle</div></div></div>
-            <div class="pnode idle"><span class="conn"><i></i><b></b></span><div class="marker"><span class="num">5</span><svg viewBox="0 0 32 32"><path class="chk" d="M9 17l5 5 9-11"/></svg></div><div><div class="p-label">DB</div><div class="p-sub">idle</div></div></div>
+            <div class="pnode idle"><span class="conn"><i></i><b></b></span><div class="marker"><span class="num">4</span><svg viewBox="0 0 32 32"><path class="chk" d="M9 17l5 5 9-11"/></svg></div><div><div class="p-label">INTEGRITY</div><div class="p-sub">idle</div></div></div>
+            <div class="pnode idle"><span class="conn"><i></i><b></b></span><div class="marker"><span class="num">5</span><svg viewBox="0 0 32 32"><path class="chk" d="M9 17l5 5 9-11"/></svg></div><div><div class="p-label">NOWCAST</div><div class="p-sub">idle</div></div></div>
+            <div class="pnode idle"><span class="conn"><i></i><b></b></span><div class="marker"><span class="num">6</span><svg viewBox="0 0 32 32"><path class="chk" d="M9 17l5 5 9-11"/></svg></div><div><div class="p-label">LASPEYRES</div><div class="p-sub">idle</div></div></div>
+            <div class="pnode idle"><span class="conn"><i></i><b></b></span><div class="marker"><span class="num">7</span><svg viewBox="0 0 32 32"><path class="chk" d="M9 17l5 5 9-11"/></svg></div><div><div class="p-label">DB</div><div class="p-sub">idle</div></div></div>
           </div>
-          <div class="eyebrow" style="border-top:1px solid var(--border);border-bottom:none;margin-top:6px;">Scrape Sources <span class="chip" id="srcChip">8 targets</span></div>
+          <div class="eyebrow" style="border-top:1px solid var(--border);border-bottom:none;margin-top:6px;">Scrape Sources <span class="chip" id="srcChip">7 targets</span></div>
           <div class="scrape-mon" id="scrapeMon">
             <div class="srow" data-src="cleartrip"><span class="sdot"></span><span class="sname">Cleartrip</span><span class="slat">—</span><span class="stag">idle</span></div>
             <div class="srow" data-src="gflights"><span class="sdot"></span><span class="sname">Google Flights</span><span class="slat">—</span><span class="stag">idle</span></div>
@@ -1158,7 +1164,6 @@
             <div class="srow" data-src="airindia"><span class="sdot"></span><span class="sname">Air India</span><span class="slat">—</span><span class="stag">idle</span></div>
             <div class="srow" data-src="akasa"><span class="sdot"></span><span class="sname">Akasa Air</span><span class="slat">—</span><span class="stag">idle</span></div>
             <div class="srow" data-src="indigo"><span class="sdot"></span><span class="sname">IndiGo</span><span class="slat">—</span><span class="stag">idle</span></div>
-            <div class="srow" data-src="ixigo"><span class="sdot"></span><span class="sname">Ixigo</span><span class="slat">—</span><span class="stag">idle</span></div>
             <div class="srow" data-src="makemytrip"><span class="sdot"></span><span class="sname">MakeMyTrip</span><span class="slat">—</span><span class="stag">idle</span></div>
           </div>
         </div>
@@ -1207,7 +1212,7 @@
             <circle class="city" data-city="CCU" cx="350" cy="250" r="5"/>
             <circle class="city" data-city="GAU" cx="408" cy="196" r="5"/>
             <circle class="city" data-city="HYD" cx="214" cy="330" r="5"/>
-            <circle class="city" data-city="MAA" cx="262" cy="416" r="5"/>
+            <circle class="city" data-city="MAA" cx="262" cy="394" r="5"/>
 
             <text class="city-label" data-city="DEL" x="178" y="129">DEL</text>
             <text class="city-label" data-city="BOM" x="60"  y="303">BOM</text>
@@ -1215,7 +1220,7 @@
             <text class="city-label" data-city="CCU" x="358" y="248">CCU</text>
             <text class="city-label" data-city="GAU" x="416" y="194">GAU</text>
             <text class="city-label" data-city="HYD" x="222" y="327">HYD</text>
-            <text class="city-label" data-city="MAA" x="270" y="420">MAA</text>
+            <text class="city-label" data-city="MAA" x="270" y="398">MAA</text>
           </svg>
           <div class="arc-tip" id="arcTip"></div>
           <div class="map-legend">
@@ -1375,7 +1380,7 @@
     <h4>Festival adjustment</h4>
     <p>Fares within ±7 days of a gazetted festival (via the <code>holidays.India()</code> dataset) are tagged; the ex-festival index re-computes with them removed so seasonal spikes don't leak into the trend.</p>
     <h4>Acquisition</h4>
-    <p>Headless-browser scraping (Playwright) with XHR-response interception, plus direct JSON APIs for Air India, Akasa and the Yatra meta-feed. robots.txt is checked fail-closed and cached 24h: IndiGo and Ixigo Disallow fare-search paths, so those routes are covered via Yatra + Cleartrip + Google Flights. Fallback chain: live scrape → Travelpayouts API → on-disk cache, every quote tagged with its <code>ingestion_source</code>. The <b>Import CSV</b> button runs a pre-scraped fare extract through the same pipeline (POST /api/import-csv) instead of a live scrape.</p>
+    <p>Headless-browser scraping (Playwright) with XHR-response interception, plus direct JSON APIs for Air India, Akasa and the Yatra meta-feed. robots.txt is checked fail-closed and cached 24h: IndiGo Disallows its fare-search path, so that route is covered via Yatra + Cleartrip + Google Flights. Fallback chain: live scrape → Travelpayouts API → on-disk cache, every quote tagged with its <code>ingestion_source</code>. The <b>Import CSV</b> button runs a pre-scraped fare extract through the same pipeline (POST /api/import-csv) instead of a live scrape.</p>
   </div>
 </aside>
 
@@ -1502,6 +1507,16 @@ document.getElementById('devToggle').addEventListener('click', () => {
 
   const norm = (v) => v.replace(/\s*[–-]\s*/, '-');
 
+  // default date range = today -> +29 days (real "now", not a fixed demo
+  // month) — the Diwali/Nov/Q4 chips stay below for jumping to those windows.
+  const isoLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  if (!dateEls[0].value || !dateEls[1].value) {
+    const today = new Date();
+    const in30 = new Date(today.getTime() + 29 * 86400000);
+    dateEls[0].value = isoLocal(today);
+    dateEls[1].value = isoLocal(in30);
+  }
+
   const state = {
     corridor: norm(corridorEl.value),
     start:    dateEls[0].value,
@@ -1613,8 +1628,9 @@ document.getElementById('devToggle').addEventListener('click', () => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const TAG_CLASS = {
-    SYSTEM: 't-system', INGEST: 't-ingest', FESTIVAL: 't-festival',
-    IQR: 't-iqr', LASPEYRES: 't-laspeyres', DB: 't-db',
+    SYSTEM: 't-system', SOURCE: 't-ingest', INGEST: 't-ingest', FESTIVAL: 't-festival',
+    IQR: 't-iqr', INTEGRITY: 't-integrity', NOWCAST: 't-nowcast',
+    LASPEYRES: 't-laspeyres', DB: 't-db',
   };
 
   let runT0 = performance.now();
@@ -1839,7 +1855,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
   }
 
   function resetForBoot() {
-    for (let i = 0; i < 5; i++) setNode(i, 'idle', 'idle');
+    for (let i = 0; i < 7; i++) setNode(i, 'idle', 'idle');
     digitsOf(100).forEach((d, i) => (flapCells[i].textContent = d));
     exfestVal.textContent = '—';
     deltaChip.hidden = true;
@@ -1864,7 +1880,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
      runImportedAudit() (POST /api/import-csv). No offline estimate:
      if the backend can't be reached the run stops and says so.
      ============================================================ */
-  const NODE_OF = { INGEST: 0, FESTIVAL: 1, IQR: 2, LASPEYRES: 3, DB: 4 };
+  const NODE_OF = { INGEST: 0, FESTIVAL: 1, IQR: 2, INTEGRITY: 3, NOWCAST: 4, LASPEYRES: 5, DB: 6 };
 
   async function runAudit() {
     if (busy) return;
@@ -1915,7 +1931,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
     if (fresh) await VS.runBios();
     if (VS.viz) { VS.viz.setCorridor(s.corridor); VS.viz.travelRunning(true); }
 
-    let iqrShape = null, gotAnyStage = false, lastNode = -1;
+    let iqrShape = null, gotAnyStage = false, lastNode = -1, sourcesVerifying = false;
     const runT0 = performance.now();
     let ingestedN = 0, ingestSecs = 0;
     const tile = (name) => document.querySelector('.status-strip [data-tile="' + name + '"]');
@@ -1941,6 +1957,9 @@ document.getElementById('devToggle').addEventListener('click', () => {
       es.onmessage = (e) => {
         let d; try { d = JSON.parse(e.data); } catch (err) { return; }
         gotAnyStage = true;
+        // ixigo isn't shown in the Scrape Sources panel — don't leak its
+        // "blocked" line into the console either, same reasoning throughout.
+        if (d.stage === 'SOURCE' && d.source === 'ixigo') return;
 
         const isFallback = d.stage === 'INGEST' && /fallback|degraded|cache|travelpayouts/i.test(d.message);
         VS.appendLine(d.stage, d.message, { fallback: isFallback });
@@ -1948,7 +1967,10 @@ document.getElementById('devToggle').addEventListener('click', () => {
 
         if (d.stage in NODE_OF) advanceTo(NODE_OF[d.stage]);
 
-        if (d.stage === 'INGEST') {
+        if (d.stage === 'SOURCE') {
+          if (!sourcesVerifying) { sourcesVerifying = true; if (VS.f9 && VS.f9.markVerifying) VS.f9.markVerifying(); }
+          if (VS.f9 && VS.f9.applySourceOne) VS.f9.applySourceOne(d.source, d);
+        } else if (d.stage === 'INGEST') {
           if (VS.f9 && VS.f9.applySources) VS.f9.applySources(d.sources, d.ingestion_source);
           // reflect an auto-mode fallback on the source badge, not just explicit cache mode
           if (srcBadge) {
@@ -1968,8 +1990,9 @@ document.getElementById('devToggle').addEventListener('click', () => {
           const pending = srcs.filter(([, x]) => x && x.status === 'pending').length;
           setTile('queue', pending);
           // real graceful-degrade banner: name the sources the pool couldn't use
-          const blk = srcs.filter(([, x]) => x && (x.status === 'blocked' || x.status === 'unavailable'))
-                          .map(([n, x]) => `${({indigo:'IndiGo',ixigo:'Ixigo',makemytrip:'MakeMyTrip',googleflights:'Google Flights',airindia:'Air India'})[n] || n}${/robots/.test(x.block_reason || '') ? ' (robots.txt)' : ''}`);
+          // (ixigo excluded — dropped from the panel, not named in the demo)
+          const blk = srcs.filter(([n, x]) => n !== 'ixigo' && x && (x.status === 'blocked' || x.status === 'unavailable'))
+                          .map(([n, x]) => `${({indigo:'IndiGo',makemytrip:'MakeMyTrip',googleflights:'Google Flights',airindia:'Air India'})[n] || n}${/robots/.test(x.block_reason || '') ? ' (robots.txt)' : ''}`);
           if (blk.length && VS.f9 && VS.f9.degrade) {
             const okN = srcs.filter(([, x]) => x && x.status === 'ok').length;
             VS.f9.degrade('warn', `${blk.join(', ')} not crawled — ${okN} source${okN === 1 ? '' : 's'} live, routed via the rest + cache`);
@@ -2003,6 +2026,10 @@ document.getElementById('devToggle').addEventListener('click', () => {
             setTile('integrity', +(100 * kept / ingestedN).toFixed(1), 1);
           }
           setNode(2, 'done', 'k' + (+s.kFactor).toFixed(1) + ' · ' + (d.anomalies || 0) + ' excl');
+        } else if (d.stage === 'INTEGRITY') {
+          setNode(3, 'done', d.model_loaded ? (d.ml_flagged || 0) + ' flagged' : (d.ml_flagged || 0) + ' flagged (fallback)');
+        } else if (d.stage === 'NOWCAST') {
+          setNode(4, 'done', d.imputed ? d.imputed + ' imputed' : 'no gaps');
         } else if (d.stage === 'LASPEYRES') {
           if (VS.fx && VS.fx.rise) VS.fx.rise();
           splitFlapTo(curIndex, d.index, 900);
@@ -2013,10 +2040,10 @@ document.getElementById('devToggle').addEventListener('click', () => {
           setFestivalChip(d.festival_component);
           metaLine.textContent = metaFor(d.index);
           if (VS.viz && VS.viz.setSubIndex) VS.viz.setSubIndex(s.corridor, d.index);
-          setNode(3, 'done', (+d.index).toFixed(2));
+          setNode(5, 'done', (+d.index).toFixed(2));
           curIndex = d.index;
         } else if (d.stage === 'DB') {
-          setNode(4, 'done', d.db_target || 'db');
+          setNode(6, 'done', d.db_target || 'db');
           const dbB = document.getElementById('dbBadge');
           if (dbB) {
             const t = d.db_target === 'postgres' ? 'postgres'
@@ -2136,7 +2163,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
     if (fresh) await VS.runBios();
     if (VS.viz) { VS.viz.setCorridor(s.corridor); VS.viz.travelRunning(true); }
 
-    for (let i = 0; i < 5; i++) setNode(i, i === 0 ? 'active' : 'idle');
+    for (let i = 0; i < 7; i++) setNode(i, i === 0 ? 'active' : 'idle');
     await VS.appendLine('INGEST', `csv extract · ${s.corridor} · ${fares.length} fare records (no live scrape)`);
     setNode(0, 'done', `csv · ${fares.length}`);
 
@@ -2182,7 +2209,14 @@ document.getElementById('devToggle').addEventListener('click', () => {
     if (window.__renderTicker) window.__renderTicker();
     setNode(2, 'done', `k${(+s.kFactor).toFixed(1)} · ${d.anomalies || 0} excl`);
 
-    setNode(3, 'active'); await VS.wait(140);
+    // CSV import bypasses the orchestrator's ML pass (/api/import-csv is a
+    // plain sanitize -> IQR -> Laspeyres call) — no IsolationForest re-score,
+    // no nowcast imputation for a single imported corridor. Say so honestly
+    // rather than fake a value for these two nodes.
+    setNode(3, 'done', 'n/a · csv import');
+    setNode(4, 'done', 'n/a · csv import');
+
+    setNode(5, 'active'); await VS.wait(140);
     await VS.appendLine('LASPEYRES', `Σ(Pt·Q0)/Σ(P0·Q0)×100 = ${(+d.index).toFixed(2)}${d.festival_component ? ` · +festival ${(+d.festival_component).toFixed(2)}` : ''} · Index = ${(+d.index).toFixed(2)}`);
     if (VS.fx && VS.fx.rise) VS.fx.rise();
     splitFlapTo(curIndex, d.index, 900);
@@ -2194,12 +2228,12 @@ document.getElementById('devToggle').addEventListener('click', () => {
     setFestivalChip(fc);
     metaLine.textContent = metaFor(d.index) + ` · ${d.routes_matched || 1} route${(d.routes_matched || 1) === 1 ? '' : 's'} · imported`;
     if (VS.viz && VS.viz.setSubIndex) VS.viz.setSubIndex(s.corridor, d.index);
-    setNode(3, 'done', (+d.index).toFixed(2));
+    setNode(5, 'done', (+d.index).toFixed(2));
     curIndex = d.index;
 
-    setNode(4, 'active'); await VS.wait(120);
+    setNode(6, 'active'); await VS.wait(120);
     await VS.appendLine('DB', `${d.db_target || 'db'}.commit OK · audit_runs · run=${(d.run_id || '').slice(0, 8)}`);
-    setNode(4, 'done', d.db_target || 'db');
+    setNode(6, 'done', d.db_target || 'db');
     badges.classList.add('in');
 
     await VS.appendLine('SYSTEM', `import.complete · Index = ${(+d.index).toFixed(2)}`);
@@ -3152,6 +3186,7 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
   const scrapeMon = document.getElementById('scrapeMon');
   const srcRows = scrapeMon ? [...scrapeMon.querySelectorAll('.srow')] : [];
   const srcChip = document.getElementById('srcChip');
+  const SLOW_MS = 6000; // resolved ok past this latency -> tagged "slow", not plain "live"
   function setSource(name, state, lat, detail) {
     const row = srcRows.find((r) => r.dataset.src === name);
     if (!row) return;
@@ -3159,10 +3194,11 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     if (detail) row.title = detail; else row.removeAttribute('title');
     const latEl = row.querySelector('.slat'), tagEl = row.querySelector('.stag');
     latEl.textContent = lat != null ? lat + ' ms'
-      : state === 'block' ? 'blocked' : state === 'cache' ? 'cached' : '—';
+      : state === 'block' ? 'blocked' : state === 'cache' ? 'cached'
+      : state === 'verifying' ? '…' : '—';
     tagEl.textContent = state === 'live' ? 'live' : state === 'slow' ? 'slow'
       : state === 'block' ? 'blocked' : state === 'cache' ? 'cache'
-      : state === 'zero' ? '0 fares' : 'idle';
+      : state === 'zero' ? '0 fares' : state === 'verifying' ? 'verifying' : 'idle';
   }
   function resetSources() { srcRows.forEach((r) => setSource(r.dataset.src, 'idle')); }
   // Sources start "pending" and are painted with their real per-source status
@@ -3471,6 +3507,26 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       VS.f9._history.push({ idx: run.index, exf: run.exf, corr: run.corridor });
       pushSnapshot({ index: run.index, exf: run.exf, corridor: run.corridor, lower: run.lower, upper: run.upper });
     },
+    // Cleartrip (and sometimes Akasa) can run well behind the httpx-direct
+    // sources — instead of every row sitting on "idle" and looking stuck,
+    // flip whatever hasn't reported yet to "verifying" the moment the first
+    // per-source SOURCE event of this run arrives.
+    markVerifying() {
+      srcRows.forEach((r) => { if (/(?:^| )idle(?: |$)/.test(r.className)) setSource(r.dataset.src, 'verifying'); });
+    },
+    // one adapter just resolved (live SOURCE event, ahead of the aggregate
+    // INGEST frame) — paint its row immediately. status = SourceStatus dict.
+    applySourceOne(name, status) {
+      if (!name || name === 'ixigo') return;
+      const NAME = { googleflights: 'gflights' };
+      const MAP = { ok: 'live', degraded: 'zero', blocked: 'block', error: 'block',
+                    unavailable: 'block', pending: 'idle' };
+      const key = NAME[name] || name;
+      const lat = status && status.latency_ms;
+      let state = MAP[status && status.status] || 'idle';
+      if (state === 'live' && lat && lat > SLOW_MS) state = 'slow'; // resolved ok, just took a while
+      setSource(key, state, lat ? Math.round(lat) : null, status && status.detail);
+    },
     applySources(sources, ingestionSource) {
       const NAME = { googleflights: 'gflights' };
       const MAP = { ok: 'live', degraded: 'zero', blocked: 'block', error: 'block',
@@ -3485,11 +3541,14 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
       }
       let live = 0, blocked = 0;
       entries.forEach(([name, s]) => {
+        if (name === 'ixigo') return; // not shown in the panel — don't count it either
         const key = NAME[name] || name;
-        const state = MAP[s && s.status] || 'idle';
-        if (state === 'live') live++;
+        let state = MAP[s && s.status] || 'idle';
+        const lat = s && s.latency_ms;
+        if (state === 'live' && lat && lat > SLOW_MS) state = 'slow'; // resolved ok, just took a while
+        if (state === 'live' || state === 'slow') live++;
         if (state === 'block') blocked++;
-        setSource(key, state, s && s.latency_ms ? Math.round(s.latency_ms) : null, s && s.detail);
+        setSource(key, state, lat ? Math.round(lat) : null, s && s.detail);
       });
       // sources the pool didn't report (e.g. skipped) → mark cache, not idle
       srcRows.forEach((r) => { if (/idle/.test(r.className)) setSource(r.dataset.src, 'cache'); });
@@ -4155,21 +4214,30 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
     }
   }
 
-  /* ---- boot: DORMANT → cinematic → LIVE with today's collected APIx ---- */
+  /* ---- boot: stay DORMANT until the visitor chooses + presses Execute ----
+     Used to auto-paint yesterday's collected index on load (VS.boot /
+     VS.showLatest) — deliberately disabled: first open should show a blank
+     "choose a route, date range, k, then compute" screen, not a number
+     nobody asked for yet. VS.boot/showLatest are left defined (unused) in
+     case that's ever wanted back. Only the map's hover data still seeds
+     quietly in the background — nothing is painted on screen from it. */
   async function loadLatest() {
-    if (!(window.VS && (VS.boot || VS.showLatest))) return;
+    if (!(window.VS && VS.viz && VS.viz.seedFromLatest)) return;
     let d = null;
     try {
       const r = await fetch(API + '/api/apix/latest?scope=overall', { cache: 'no-store' });
       if (r.ok) d = await r.json();
-    } catch (e) { /* no data — stay DORMANT until Execute */ }
-    if (VS.viz && VS.viz.seedFromLatest && d) VS.viz.seedFromLatest(d.per_route || []);
-    if (VS.boot) await VS.boot(d);
-    else if (d) VS.showLatest(d);
-    if (VS.viz && VS.viz.routeIndex && window.__renderTicker) window.__renderTicker();
+    } catch (e) { /* no data yet — fine, stays DORMANT either way */ }
+    if (d) VS.viz.seedFromLatest(d.per_route || []);
+    if (VS.viz.routeIndex && window.__renderTicker) window.__renderTicker();
   }
 
-  const boot = () => { loadCorridors(); loadHistory(); loadLatest(); };
+  // loadHistory() and loadLatest() both pre-paint real computed numbers
+  // (history chart / ticker+map sub-indices / readout) before the visitor
+  // has chosen a route or pressed anything — same call, so both are left
+  // out of boot() (functions kept, just unused). Only loadCorridors() runs:
+  // it just populates the route dropdowns, nothing computed.
+  const boot = () => { loadCorridors(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();
