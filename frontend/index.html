@@ -914,6 +914,22 @@
   .execute-wrap #btnImport{ margin-top:2px; align-self:flex-end; }
   @media (max-width:720px){ .execute-wrap #btnImport{ align-self:stretch; text-align:center; } }
 
+  /* live scrape / cache-only toggle — default LIVE (scraper only, no
+     Travelpayouts/cache top-up); CACHE reads today's snapshot, zero network
+     load on any live source. Persisted to localStorage, sticky across runs. */
+  .mode-toggle{
+    display:inline-flex; align-items:center; gap:6px; margin-top:2px; align-self:flex-end;
+    font-family:var(--font-mono); font-size:10.5px; color:var(--text-dim);
+    background:var(--surface-2); border:1px solid var(--border); border-radius:20px;
+    padding:4px 11px 4px 8px; cursor:pointer; user-select:none; transition:border-color .15s var(--ease);
+  }
+  .mode-toggle:hover{ color:var(--text); border-color:var(--text-dim); }
+  .mode-toggle:focus-visible{ outline:2px solid var(--green); outline-offset:1px; }
+  .mode-toggle .mt-dot{ width:7px; height:7px; border-radius:50%; background:var(--green); flex-shrink:0; }
+  .mode-toggle[data-mode="cache"] .mt-dot{ background:var(--blue); }
+  .mode-toggle[data-mode="cache"]{ color:var(--blue); border-color:rgba(88,166,255,.35); }
+  @media (max-width:720px){ .mode-toggle{ align-self:stretch; justify-content:center; } }
+
   /* ---- import / status toast (visible in every view) ------- */
   .toast-wrap{
     position:fixed; left:50%; bottom:60px; transform:translateX(-50%);
@@ -1194,6 +1210,10 @@
       <div class="execute-wrap">
         <button class="btn-execute" id="execute">
           <span class="glyph">▶</span> <span class="btn-label">Execute Audit</span>
+        </button>
+        <button class="mode-toggle" id="modeToggle" type="button" data-mode="live" aria-pressed="false"
+                title="Live scrape hits the real airline/OTA sites. Cached reads today's already-collected snapshot — no live-source load at all.">
+          <span class="mt-dot"></span><span class="mt-label">Live scrape</span>
         </button>
         <span class="helper">Select a corridor and press Execute.</span>
         <button class="hbtn" id="btnImport" type="button">⬍ import CSV</button>
@@ -1971,11 +1991,14 @@ document.getElementById('devToggle').addEventListener('click', () => {
   async function runAudit() {
     if (busy) return;
     const s = VS.getState();
-    // live scrape by default (the 3-tier fallback — Travelpayouts, then the
-    // on-disk cache — still guarantees a result). ?mode=cache for a fast demo
-    // that skips the scrape and reads today's cached fares.
+    // Live scrape by default (scraper only — no Travelpayouts/cache top-up,
+    // so a source that's down shows up as down, not silently backfilled).
+    // The mode-toggle button (below) switches to cache — today's already-
+    // collected snapshot, zero network load on any live source — for
+    // testing/demo runs where you don't want to hit real sites again.
+    // ?mode= in the URL still overrides both, for quick manual checks.
     const mode = new URLSearchParams(location.search).get('mode')
-              || localStorage.getItem('vsMode') || 'auto';
+              || localStorage.getItem('vsMode') || 'live';
     const imported = !!(VS.viz && VS.viz.isImported && VS.viz.isImported());
     if (imported) return runImportedAudit(s);
 
@@ -2034,7 +2057,7 @@ document.getElementById('devToggle').addEventListener('click', () => {
     const done = await new Promise((resolve) => {
       const q = new URLSearchParams({
         corridor: s.corridor, start: s.start, end: s.end,
-        k_factor: s.kFactor, mode: mode === 'cache' ? 'cache' : 'auto',
+        k_factor: s.kFactor, mode: mode === 'cache' ? 'cache' : 'live',
       });
       let es;
       try { es = new EventSource('/api/execute-audit?' + q); }
@@ -4326,6 +4349,36 @@ window.VS = Object.assign(window.VS || {}, { packets: { start(){}, stop(){}, res
   const boot = () => { loadCorridors(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
+})();
+
+/* ============================================================
+   MODE TOGGLE — live scrape vs cache-only, sticky via localStorage
+   ('vsMode', read by runAudit() above). Self-contained: does not touch
+   any other module's state, only the button's own visual + localStorage.
+   ============================================================ */
+(function () {
+  const btn = document.getElementById('modeToggle');
+  if (!btn) return;
+  const dot = btn.querySelector('.mt-dot'), label = btn.querySelector('.mt-label');
+
+  function paint(mode) {
+    btn.dataset.mode = mode;
+    btn.setAttribute('aria-pressed', mode === 'cache' ? 'true' : 'false');
+    label.textContent = mode === 'cache' ? 'Cached data' : 'Live scrape';
+    btn.title = mode === 'cache'
+      ? "Reading today's already-collected snapshot — no network load on any live source. Click to switch to a live scrape."
+      : 'Live scrape hits the real airline/OTA sites. Click to switch to cached data instead.';
+  }
+
+  let saved;
+  try { saved = localStorage.getItem('vsMode'); } catch (e) { saved = null; }
+  paint(saved === 'cache' ? 'cache' : 'live');
+
+  btn.addEventListener('click', () => {
+    const next = btn.dataset.mode === 'cache' ? 'live' : 'cache';
+    paint(next);
+    try { localStorage.setItem('vsMode', next); } catch (e) { /* private mode — fine, just not sticky */ }
+  });
 })();
 
 /* ============================================================
