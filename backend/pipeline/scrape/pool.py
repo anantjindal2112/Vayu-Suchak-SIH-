@@ -11,6 +11,7 @@ failure becomes a `degraded` / `blocked` status line and the run continues.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable
@@ -18,7 +19,7 @@ from typing import Callable
 from config import settings
 from pipeline.contract import FareRecord, dedupe
 from pipeline.scrape import cache
-from pipeline.scrape.base import ScrapeOutput, SourceStatus, get_adapters
+from pipeline.scrape.base import ScrapeOutput, SourceAdapter, SourceStatus, get_adapters
 
 OnSourceDone = Callable[[str, SourceStatus], None]
 
@@ -58,12 +59,15 @@ async def scrape_pool(
     adapters = [a for a in get_adapters() if not skip or a.name not in skip]
     sem = asyncio.Semaphore(settings.scrape_concurrency)
 
-    async def _run(adapter):
+    async def _run(adapter, shared_browser):
         async with sem:
             try:
-                out = await asyncio.wait_for(
-                    adapter.scrape(corridor, days), timeout=settings.scrape_source_timeout_s
+                coro = (
+                    adapter.scrape(corridor, days, browser=shared_browser)
+                    if isinstance(adapter, SourceAdapter)
+                    else adapter.scrape(corridor, days)
                 )
+                out = await asyncio.wait_for(coro, timeout=settings.scrape_source_timeout_s)
             except asyncio.TimeoutError:
                 out = ScrapeOutput(
                     [],
@@ -85,7 +89,29 @@ async def scrape_pool(
                 pass
         return out
 
-    outputs = await asyncio.gather(*(_run(a) for a in adapters), return_exceptions=True)
+    # one shared Chromium for every Playwright adapter this run actually
+    # needs (Cleartrip, Google Flights) instead of each paying its own
+    # ~200-500ms launch/close — a Browser safely hosts many concurrent
+    # contexts, which is exactly what each adapter's own new_context() per
+    # attempt already does. Falls back to per-adapter launch (unchanged
+    # behaviour) if nothing needs one, or if the shared launch itself fails.
+    needs_browser = any(
+        isinstance(a, SourceAdapter)
+        and not getattr(a, "ROBOTS_DISALLOWED", False)
+        and not getattr(a, "RECON_PENDING", False)
+        for a in adapters
+    )
+    shared_browser = None
+    async with contextlib.AsyncExitStack() as stack:
+        if needs_browser:
+            with contextlib.suppress(Exception):  # ImportError, launch failure — degrade to per-adapter
+                from playwright.async_api import async_playwright
+
+                p = await stack.enter_async_context(async_playwright())
+                shared_browser = await p.chromium.launch(headless=settings.scrape_headless)
+                stack.push_async_callback(shared_browser.close)
+
+        outputs = await asyncio.gather(*(_run(a, shared_browser) for a in adapters), return_exceptions=True)
 
     merged: list[FareRecord] = []
     statuses: list[SourceStatus] = []

@@ -104,7 +104,15 @@ class SourceAdapter(abc.ABC):
         return []
 
     # ---- driver --------------------------------------------------------
-    async def scrape(self, corridor: str, days: list[date]) -> ScrapeOutput:
+    async def scrape(self, corridor: str, days: list[date], browser: Any | None = None) -> ScrapeOutput:
+        """`browser`, when given, is a Playwright Browser the pool already
+        launched and owns the lifecycle of (see pool.py) — reused across
+        every Playwright adapter in one scrape_pool() call instead of each
+        adapter paying its own ~200-500ms launch/close. A browser supports
+        many concurrent contexts safely (that's what new_context() is for),
+        so two adapters sharing one instance is the intended usage, not a
+        shortcut. Falls back to launching (and closing) its own when not
+        given — standalone/test use unaffected."""
         loop = asyncio.get_event_loop()
         t0 = loop.time()
         st = SourceStatus(source=self.name)
@@ -123,25 +131,22 @@ class SourceAdapter(abc.ABC):
             st.detail = "anti-bot wall (Akamai) on headless — adapter recon pending, served from cache"
             return ScrapeOutput([], st)
 
-        try:
-            from playwright.async_api import async_playwright  # lazy
-        except ImportError:
-            st.status = "unavailable"
-            st.detail = "playwright not installed"
-            return ScrapeOutput([], st)
+        if browser is None:
+            try:
+                from playwright.async_api import async_playwright  # lazy
+            except ImportError:
+                st.status = "unavailable"
+                st.detail = "playwright not installed"
+                return ScrapeOutput([], st)
 
         raw_rows: list[dict] = []
         try:
-            async with async_playwright() as p:
-                browser = await p.chromium.launch(headless=settings.scrape_headless)
-                try:
-                    for day in days:
-                        rows, path = await self._scrape_one_day(browser, corridor, day)
-                        raw_rows.extend(rows)
-                        if path != "none":
-                            st.extraction_path = path
-                finally:
-                    await browser.close()
+            async with self._browser_ctx(browser) as active_browser:
+                for day in days:
+                    rows, path = await self._scrape_one_day(active_browser, corridor, day)
+                    raw_rows.extend(rows)
+                    if path != "none":
+                        st.extraction_path = path
         except Blocked as exc:
             st.status = "blocked"
             st.detail = str(exc)
@@ -158,6 +163,24 @@ class SourceAdapter(abc.ABC):
         if not records and not st.detail:
             st.detail = "0 fares — check search_url / is_fare_xhr for this source"
         return ScrapeOutput(records, st)
+
+    @staticmethod
+    @contextlib.asynccontextmanager
+    async def _browser_ctx(shared: Any | None):
+        """Yield `shared` as-is (pool.py owns launching/closing it) or, when
+        None, launch+close a private Chromium for the duration — the only
+        difference between the pool-shared and standalone code paths."""
+        if shared is not None:
+            yield shared
+            return
+        from playwright.async_api import async_playwright  # lazy
+
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=settings.scrape_headless)
+            try:
+                yield browser
+            finally:
+                await browser.close()
 
     async def _scrape_one_day(self, browser: Any, corridor: str, day: date) -> tuple[list[dict], str]:
         url = self.search_url(corridor, day)
