@@ -36,8 +36,10 @@ backend/data/dgca/*
 !backend/data/dgca/domestic_city_pair.csv
 !backend/models/.gitkeep
 
-# --- unrelated personal file living in this folder ---
-Anants-Beat.pdf
+# --- unrelated personal files + raw CPI download copies (real data already
+# committed under backend/data/mospi/) — parked under docs/ so they stay out
+# of the judge-facing root, and out of git entirely ---
+docs/06 🔒 Not For Repo/
 
 # --- test / tooling ---
 .pytest_cache/
@@ -46,8 +48,3 @@ htmlcov/
 
 # --- editor / assistant tooling ---
 .claude/
-
-# --- raw CPI download copies (real data already committed under backend/data/mospi/) ---
-/cpi_2122.csv
-/cpi_2123.csv
-/cpi_2122.numbers

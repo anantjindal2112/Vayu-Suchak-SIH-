@@ -4,7 +4,7 @@ FastAPI, one process, port 8000. Serves the frontend (`../frontend/index.html`)
 and the API. `pipeline/` is pure functions; `app/` is the only layer that knows
 about HTTP / streaming / DB / logging.
 
-## Layout ↔ spec (docs/backend-feature-list.html)
+## Layout ↔ spec (`docs/01 📐 Specs/backend-feature-list.html`, kept outside the repo)
 
 | Path | Feature-list § | Status |
 |---|---|---|

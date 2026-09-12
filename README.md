@@ -11,11 +11,14 @@ snapshot is tier 2. No external AI APIs — the two ML models are trained in-hou
 Vayu-Suchak/
 ├── backend/        FastAPI + pipeline + scrapers + AI models + tests   (this is the app)
 ├── frontend/       the operator dashboard (single-page, no build step)
-├── docs/           spec + interview material
-│   ├── backend-feature-list.html   ← authoritative backend spec
-│   └── reference/vayu-suchak-engineering-deepdive.html   ← the "why" behind each module
 └── README.md
 ```
+
+Spec + interview material lives in a `docs/` folder kept **outside** this repo
+folder during judging (see `docs/README.md` in wherever it's been moved to —
+Desktop, typically). The authoritative backend spec is
+`docs/01 📐 Specs/backend-feature-list.html`; the "why" behind each module is
+`docs/03 📚 Reference/vayu-suchak-engineering-deepdive.html`.
 
 ## Quick start
 
@@ -45,11 +48,12 @@ cd backend && pytest -q
 | robots.txt honoured (fail-closed); rate limits; cache | IndiGo / Air India adapters (airline SPAs — need form automation) |
 | Cleartrip + Google Flights adapters live; Ixigo parser (live off per robots.txt) | MakeMyTrip (robots-disallowed + Akamai) |
 
-See `backend/README.md` for module-by-module status and `docs/` for the spec.
+See `backend/README.md` for module-by-module status and `docs/` (moved out of
+the repo) for the spec.
 
 ## Structure note
 
-`docs/reference/…deepdive.html` §06 sketches a single flat repo with a `static/`
+The engineering deep-dive §06 sketches a single flat repo with a `static/`
 folder. We instead split **`backend/`** and **`frontend/`** as separate top-level
 folders (frontend = the deep-dive's `static/`). Every module name, signature and
-build-order item from `docs/backend-feature-list.html` is preserved.
+build-order item from the backend feature-list spec is preserved.
