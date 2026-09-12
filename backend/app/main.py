@@ -27,6 +27,20 @@ STATIC_DIR = REPO_ROOT.parent / "frontend"
 STATIC_DIR.mkdir(exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
+
+@app.middleware("http")
+async def _no_heuristic_cache(request, call_next):
+    """`FileResponse`/`StaticFiles` set Last-Modified + ETag but no
+    Cache-Control, so a browser is free to serve a stale index.html or JS
+    file from disk cache without even a conditional GET (bit us during dev —
+    an edited adapter/UI fix silently didn't show up in an already-open tab).
+    `no-cache` forces revalidation (a cheap 304 when unchanged) rather than
+    disabling caching outright."""
+    resp = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
 _SSE_HEADERS = {
     "Cache-Control": "no-cache",
     "X-Accel-Buffering": "no",
