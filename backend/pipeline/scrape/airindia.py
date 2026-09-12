@@ -46,6 +46,11 @@ _SEARCH_URL = f"{_HOST}/cbiz-booking/v2/prime/search/air-bounds"
 class AirIndiaAdapter(ApiSourceAdapter):
     name = "airindia"
     base_domain = "api.airindia.com"
+    # robots.txt already permits this path (see below) — the HTTP 403s we've
+    # been seeing are Akamai's bot-management flagging legitimate,
+    # rate-limited traffic, not the site withdrawing that permission. Eligible
+    # for config.proxy_pool (inert until one is actually configured).
+    PROXY_ELIGIBLE = True
     # airindia.com/robots.txt disallows only /bin/, some DAM images and 3 named
     # pages — flight search is permitted. The API edge (api.airindia.com) serves
     # no usable robots.txt, so the www policy is authoritative.

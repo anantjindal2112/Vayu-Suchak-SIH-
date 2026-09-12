@@ -71,7 +71,28 @@ carriers' cheapest fares instead. Stage **9** (AI models): trained artifacts pre
   is clearly a block — see the EaseMyTrip vs. Adani One distinction in
   `pipeline/scrape/easemytrip.py`'s docstring). Sources whose robots.txt
   blocks flight-search paths outright (Paytm, Booking.com, Goibibo, Trip.com,
-  Skyscanner, Wego) were investigated and deliberately left out.
+  Skyscanner, Wego) were investigated and deliberately left out. Booking.com
+  and Skyscanner additionally run an active bot-verification challenge
+  (AWS WAF / PerimeterX-style) on top of the robots.txt block — never
+  attempted, solving one wasn't on the table regardless of the robots verdict.
+- **IP rotation** (`settings.proxy_pool`, `ApiSourceAdapter.PROXY_ELIGIBLE`):
+  present in the codebase, narrowly scoped, inert by default (no proxy
+  purchased for this build). The scoping is the actual point — the SIH brief
+  lists IP rotation as an expected capability *and*, in the same sentence,
+  requires staying "compliant with the robots.txt and terms of service of
+  source websites." Those two only coexist if IP rotation is used to mean
+  ordinary infrastructure resilience, not a tool for continuing to access a
+  site after it has said no. So: `PROXY_ELIGIBLE = True` is set on exactly
+  two adapters (Air India, Akasa) — the two sources whose `robots.txt`
+  already permits the endpoint we call, but whose own automated
+  bot-management (Akamai) still degrades legitimate, rate-limited,
+  robots-compliant traffic. That's a false positive on a granted "yes", not
+  the site's considered "no" — closer to why any large legitimate crawler
+  runs from more than one egress point than to evasion. It is structurally
+  unreachable from a robots-disallowed adapter (IndiGo, MakeMyTrip, ... are a
+  different class hierarchy — `StubAdapter`, not `ApiSourceAdapter` — with no
+  `PROXY_ELIGIBLE` attribute to flip). The per-domain rate limiter applies
+  identically either way: this adds resilience, never volume.
 - DGCA volume weights are downloaded, never scraped (official statistic).
 
 ## Turning a stub adapter into a real one

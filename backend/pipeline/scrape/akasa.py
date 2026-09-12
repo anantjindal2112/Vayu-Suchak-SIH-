@@ -46,6 +46,11 @@ class AkasaAdapter(ApiSourceAdapter):
     name = "akasa"
     base_domain = "prod-bl.qp.akasaair.com"
     robots_policy_url = "https://www.akasaair.com/book-flight-tickets/flight-search"
+    # robots.txt is allow-all here — the day-over-day fare-count collapse
+    # we've seen is the site's own bot-management over-flagging legitimate,
+    # rate-limited traffic, not a withdrawal of that permission. Eligible for
+    # config.proxy_pool (inert until one is actually configured).
+    PROXY_ELIGIBLE = True
 
     async def fetch_raw(
         self, client: httpx.AsyncClient, corridor: str, day: date

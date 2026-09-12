@@ -60,6 +60,23 @@ class Settings(BaseSettings):
     # Empty string = nothing disabled. Meant to be flipped via a local .env
     # override, not committed non-empty.
     disabled_sources: str = ""
+    # Optional egress-IP diversity, comma-separated proxy URLs
+    # ("http://user:pass@host:port,..."). Empty by default — no proxy
+    # infrastructure is purchased for this build, so this is currently inert.
+    #
+    # SCOPE, deliberately narrow: an adapter only actually uses a proxy when
+    # its own `PROXY_ELIGIBLE = True` (see apibase.py) — set on Air India /
+    # Akasa only, because those are the two sources robots.txt *already
+    # permits* whose own automated bot-management (Akamai) still degrades
+    # legitimate, rate-limited, robots-compliant traffic. That's a false
+    # positive on an already-granted "yes", not a "no" — closer to ordinary
+    # infra resilience (why any large legitimate crawler runs from more than
+    # one egress point) than to evasion. It is NEVER wired into a source
+    # whose robots.txt disallows the path (IndiGo, MakeMyTrip, ...) — proxies
+    # there would mean defeating an explicit "no", which stays off the table
+    # regardless of this setting. The per-domain rate limiter still applies
+    # unchanged either way — this adds resilience, not volume.
+    proxy_pool: str = ""
     # routes collected concurrently (API sources benefit; per-domain rate limits
     # still serialise same-host calls)
     collection_concurrency: int = Field(default=3, ge=1, le=8)

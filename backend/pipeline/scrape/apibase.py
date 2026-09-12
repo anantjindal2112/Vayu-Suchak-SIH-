@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import abc
 import asyncio
+import random
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -78,6 +79,19 @@ class ApiSourceAdapter(abc.ABC):
     # base_domain when a subclass doesn't set it.
     robots_policy_url: str = ""
 
+    # Opt-in only — see config.py's `proxy_pool` docstring for the full
+    # reasoning. False for every adapter unless a subclass explicitly sets it
+    # True, and it must never be set True on a robots-disallowed source: a
+    # proxy there would mean defeating an explicit "no", not adding
+    # resilience to an already-granted "yes".
+    PROXY_ELIGIBLE: bool = False
+
+    def _pick_proxy(self) -> str | None:
+        if not self.PROXY_ELIGIBLE:
+            return None
+        pool = [p.strip() for p in settings.proxy_pool.split(",") if p.strip()]
+        return random.choice(pool) if pool else None
+
     # ---- subclass responsibility ---------------------------------------
     @abc.abstractmethod
     async def fetch_raw(
@@ -112,12 +126,16 @@ class ApiSourceAdapter(abc.ABC):
             return ScrapeOutput([], st)
 
         raw: list[dict] = []
+        proxy = self._pick_proxy()
+        if proxy:
+            st.extraction_path = "api+proxy"  # observable in the Scrape Sources panel / logs either way this run ends
         try:
             async with httpx.AsyncClient(
                 http2=True,
                 timeout=httpx.Timeout(settings.scrape_page_timeout_ms / 1000),
                 headers=BASE_HEADERS,
                 follow_redirects=True,
+                proxy=proxy,
             ) as client:
                 await ratelimit.acquire(f"https://{self.base_domain}/")
                 await self.prepare(client, corridor)
