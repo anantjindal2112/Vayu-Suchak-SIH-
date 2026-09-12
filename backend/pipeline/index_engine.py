@@ -311,8 +311,8 @@ def elasticity(route: str, k_factor: float | None = None) -> list[dict]:
 def fare_decomposition(route: str | None = None) -> dict:
     """What a fare is made of — base / tax / UDF / convenience / other — as an
     average rupee split per carrier. Only rows that actually carry a breakdown
-    (base_fare IS NOT NULL) count; Air India, Akasa and Yatra populate it,
-    Cleartrip and Google Flights don't. -> {carriers:[...], coverage:{...}}."""
+    (base_fare IS NOT NULL) count; Air India, Akasa, Yatra and EaseMyTrip
+    populate it, Cleartrip and Google Flights don't. -> {carriers:[...], coverage:{...}}."""
     clauses = ["fare_class = 'economy'", "is_sold_out = 0", "total_fare IS NOT NULL",
                "base_fare IS NOT NULL"]
     params: dict = {}

@@ -10,6 +10,7 @@ from pathlib import Path
 from pipeline.scrape.airindia import parse_air_bounds
 from pipeline.scrape.akasa import parse_availability
 from pipeline.scrape.cleartrip import CleartripAdapter
+from pipeline.scrape.easemytrip import parse_air_avail
 from pipeline.scrape.googleflights import _parse_label
 from pipeline.scrape.indigo import parse_search_response
 from pipeline.scrape.ixigo import IxigoAdapter
@@ -265,3 +266,31 @@ def test_akasa_breaks_out_udf():
 def test_akasa_rejects_wrong_route():
     assert parse_availability(_akasa_payload(), "BLR-CCU", OCT2) == []
     assert parse_availability({}, "DEL-BOM", OCT2) == []
+
+
+# --- EaseMyTrip: real AirAvail_Lights payload (named fields, dctFltDtl lookup) ---
+def _easemytrip_payload():
+    return json.loads((FIXTURES / "easemytrip_air_avail.json").read_text())
+
+
+def test_easemytrip_parse_air_avail():
+    rows = parse_air_avail(_easemytrip_payload(), "DEL-BOM")
+    assert len(rows) == 8   # every itinerary in the fixture is a real DEL->...->BOM connection
+    assert all(r["carrier"] == "6E" and r["source"] == "easemytrip" for r in rows)
+    assert all(r["stops"] == 1 for r in rows)          # fixture happens to be all 1-stop
+    assert all(r["price"] == 6090 for r in rows)
+
+
+def test_easemytrip_keeps_base_tax_split_and_flight_no():
+    rows = parse_air_avail(_easemytrip_payload(), "DEL-BOM")
+    r = rows[0]
+    assert r["base_fare"] == 4521
+    assert r["taxes"] == 1569
+    assert r["base_fare"] + r["taxes"] == r["price"]
+    assert r["flight_no"].startswith("6E-")
+    assert r["departure_ts"].startswith("2026-10-0")   # 'Sat-03Oct2026' + time -> ISO
+
+
+def test_easemytrip_rejects_error_and_wrong_route():
+    assert parse_air_avail({"err": "boom"}, "DEL-BOM") == []
+    assert parse_air_avail(_easemytrip_payload(), "MAA-CCU") == []

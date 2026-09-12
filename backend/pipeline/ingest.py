@@ -120,7 +120,8 @@ async def fetch_fares(
         # a monthly CPI input doesn't need every day live-scraped — sample up to
         # 3 evenly-spaced days from the window, keep the run to ~30s
         sample = days if len(days) <= 3 else [days[0], days[len(days) // 2], days[-1]]
-        pool = await scrape_pool(corridor, sample, on_done=on_source_done)
+        cooldown = {s.strip() for s in settings.disabled_sources.split(",") if s.strip()}
+        pool = await scrape_pool(corridor, sample, on_done=on_source_done, skip=cooldown or None)
         records = list(pool.records)
         tiers.append("live_scrape")
         blocked = pool.sources_degraded

@@ -50,6 +50,16 @@ class Settings(BaseSettings):
     # run under ~10 min. Cleartrip + Google Flights still run for on-demand
     # /api/execute-audit and `collect --all-sources`.
     collection_skip_sources: str = "cleartrip,googleflights"
+    # adapters fully disabled EVERYWHERE (scheduled collector *and* live
+    # /api/execute-audit) — a cooldown switch, distinct from
+    # collection_skip_sources above which is only about scheduled-job speed.
+    # Set this when a source is getting progressively blocked (escalating
+    # block_reason / falling fare counts day over day) so every code path
+    # actually leaves it alone for a bit, rather than one path resting it
+    # while another (e.g. manual Execute Audit clicks) keeps hitting it.
+    # Empty string = nothing disabled. Meant to be flipped via a local .env
+    # override, not committed non-empty.
+    disabled_sources: str = ""
     # routes collected concurrently (API sources benefit; per-domain rate limits
     # still serialise same-host calls)
     collection_concurrency: int = Field(default=3, ge=1, le=8)

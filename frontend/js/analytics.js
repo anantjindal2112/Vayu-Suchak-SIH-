@@ -152,7 +152,7 @@
 
     const carriers = (d.carriers || []).slice().sort((a, b) => b.total - a.total);
     if (!carriers.length) {
-      rowsEl.innerHTML = `<div class="an-empty">no fare-decomposition data for ${esc(route || 'any route')} yet — only Air India, Akasa and Yatra populate base/tax/UDF</div>`;
+      rowsEl.innerHTML = `<div class="an-empty">no fare-decomposition data for ${esc(route || 'any route')} yet — only Air India, Akasa, Yatra and EaseMyTrip populate base/tax/UDF</div>`;
       return;
     }
     rowsEl.innerHTML = carriers.map((c) => {

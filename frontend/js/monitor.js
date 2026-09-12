@@ -379,8 +379,13 @@
         if (state === 'block') blocked++;
         setSource(key, state, lat ? Math.round(lat) : null, s && s.detail);
       });
-      // sources the pool didn't report (e.g. skipped) → mark cache, not idle
-      srcRows.forEach((r) => { if (/idle/.test(r.className)) setSource(r.dataset.src, 'cache'); });
+      // sources the pool didn't report (e.g. cooldown-skipped) → mark cache,
+      // not idle — and not stuck on "verifying" either: markVerifying() (see
+      // above) flips every still-idle row to "verifying" the instant the
+      // first per-source event of this run arrives, so a source the pool
+      // never calls at all (settings.disabled_sources) never gets its own
+      // resolution and would otherwise hang on "…verifying" forever.
+      srcRows.forEach((r) => { if (/(?:^| )(?:idle|verifying)(?: |$)/.test(r.className)) setSource(r.dataset.src, 'cache'); });
       if (srcChip) srcChip.textContent = `${live} live · ${blocked} blocked`;
     },
     degrade,

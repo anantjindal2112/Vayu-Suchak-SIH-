@@ -267,6 +267,7 @@
             <div class="srow" data-src="cleartrip"><span class="sdot"></span><span class="sname">Cleartrip</span><span class="slat">—</span><span class="stag">idle</span></div>
             <div class="srow" data-src="gflights"><span class="sdot"></span><span class="sname">Google Flights</span><span class="slat">—</span><span class="stag">idle</span></div>
             <div class="srow" data-src="yatra"><span class="sdot"></span><span class="sname">Yatra</span><span class="slat">—</span><span class="stag">idle</span></div>
+            <div class="srow" data-src="easemytrip"><span class="sdot"></span><span class="sname">EaseMyTrip</span><span class="slat">—</span><span class="stag">idle</span></div>
             <div class="srow" data-src="airindia"><span class="sdot"></span><span class="sname">Air India</span><span class="slat">—</span><span class="stag">idle</span></div>
             <div class="srow" data-src="akasa"><span class="sdot"></span><span class="sname">Akasa Air</span><span class="slat">—</span><span class="stag">idle</span></div>
             <div class="srow" data-src="indigo"><span class="sdot"></span><span class="sname">IndiGo</span><span class="slat">—</span><span class="stag">idle</span></div>
@@ -488,7 +489,7 @@
     <h4>Festival adjustment</h4>
     <p>Fares within ±7 days of a gazetted festival (via the <code>holidays.India()</code> dataset) are tagged; the ex-festival index re-computes with them removed so seasonal spikes don't leak into the trend.</p>
     <h4>Acquisition</h4>
-    <p>Headless-browser scraping (Playwright) with XHR-response interception, plus direct JSON APIs for Air India, Akasa and the Yatra meta-feed. robots.txt is checked fail-closed and cached 24h: IndiGo Disallows its fare-search path, so that route is covered via Yatra + Cleartrip + Google Flights. Fallback chain: live scrape → Travelpayouts API → on-disk cache, every quote tagged with its <code>ingestion_source</code>. The <b>Import CSV</b> button runs a pre-scraped fare extract through the same pipeline (POST /api/import-csv) instead of a live scrape.</p>
+    <p>Headless-browser scraping (Playwright) with XHR-response interception, plus direct JSON APIs for Air India, Akasa, EaseMyTrip and the Yatra meta-feed. robots.txt is checked fail-closed and cached 24h: IndiGo Disallows its fare-search path, so that route is covered via Yatra + Cleartrip + Google Flights. Fallback chain: live scrape → Travelpayouts API → on-disk cache, every quote tagged with its <code>ingestion_source</code>. The <b>Import CSV</b> button runs a pre-scraped fare extract through the same pipeline (POST /api/import-csv) instead of a live scrape.</p>
   </div>
 </aside>
 

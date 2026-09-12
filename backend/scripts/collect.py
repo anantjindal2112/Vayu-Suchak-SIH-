@@ -140,14 +140,29 @@ def main() -> None:
     ap.add_argument("--trigger", default="manual", help="scheduled | manual | api")
     ap.add_argument("--all-sources", action="store_true",
                     help="include the sources the scheduled run skips (e.g. Cleartrip)")
+    ap.add_argument("--only", default=None,
+                    help="comma list; run ONLY these adapters (everything else skipped) — "
+                         "for a second, decoupled scheduled job, e.g. --only cleartrip,googleflights")
     args = ap.parse_args()
 
     routes = [r.strip().upper() for r in args.routes.split(",")] if args.routes else _basket()
     windows = (tuple(int(w) for w in args.windows.split(",")) if args.windows
                else settings.apw_window_list)
-    skip = set() if args.all_sources else {
-        s.strip() for s in settings.collection_skip_sources.split(",") if s.strip()
-    }
+
+    if args.only:
+        from pipeline.scrape.base import ADAPTERS
+        only = {s.strip() for s in args.only.split(",") if s.strip()}
+        skip = set(ADAPTERS) - only
+    elif args.all_sources:
+        skip = set()
+    else:
+        skip = {s.strip() for s in settings.collection_skip_sources.split(",") if s.strip()}
+
+    # a cooldown-disabled source stays off no matter which of the above picked
+    # it — --all-sources / --only are about which fast/slow tier to run, not
+    # an override of "this source is currently getting blocked, leave it alone"
+    skip |= {s.strip() for s in settings.disabled_sources.split(",") if s.strip()}
+
     asyncio.run(run(routes, windows, args.mode, trigger=args.trigger, skip=skip))
 
 

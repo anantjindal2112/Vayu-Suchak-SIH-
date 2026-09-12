@@ -42,11 +42,11 @@ cd backend && pytest -q
 
 | Working now (no accounts) | Needs you to add something |
 |---|---|
-| Full pipeline **live** (`mode=auto` → real fares from Cleartrip + Google Flights, ~300+/route) | `TRAVELPAYOUTS_TOKEN` in `.env` → tier-1 fallback |
+| Full pipeline **live** (`mode=auto` → real fares from 6 sources, ~500+/route combined) | `TRAVELPAYOUTS_TOKEN` in `.env` → tier-1 fallback |
 | Real `P0` (Kaggle) + real `Q0` (DGCA), 32 routes, both ML models trained | `PG_DSN` (Docker `postgres:16` or Neon) → primary DB (SQLite works now) |
 | Festival / IQR / Laspeyres + golden tests, SSE console, all `/api/*` | MoSPI CPI-Transport series for the chart overlay |
-| robots.txt honoured (fail-closed); rate limits; cache | IndiGo / Air India adapters (airline SPAs — need form automation) |
-| Cleartrip + Google Flights adapters live; Ixigo parser (live off per robots.txt) | MakeMyTrip (robots-disallowed + Akamai) |
+| robots.txt honoured (fail-closed); rate limits; cache; cooldown switch for a source trending toward a block | — |
+| Cleartrip, Google Flights, Yatra, Air India, Akasa, EaseMyTrip adapters live; Ixigo/IndiGo parsers kept (live off per robots.txt) | MakeMyTrip, Air India Express (robots-disallowed + Akamai) |
 
 See `backend/README.md` for module-by-module status and `docs/` (moved out of
 the repo) for the spec.

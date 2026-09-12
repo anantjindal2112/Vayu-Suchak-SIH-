@@ -272,6 +272,7 @@ def get_adapters() -> list:
     from pipeline.scrape.airindia import AirIndiaAdapter
     from pipeline.scrape.akasa import AkasaAdapter
     from pipeline.scrape.cleartrip import CleartripAdapter
+    from pipeline.scrape.easemytrip import EaseMyTripAdapter
     from pipeline.scrape.googleflights import GoogleFlightsAdapter
     from pipeline.scrape.indigo import IndiGoAdapter
     from pipeline.scrape.ixigo import IxigoAdapter
@@ -287,8 +288,9 @@ def get_adapters() -> list:
         AkasaAdapter(),
         GoogleFlightsAdapter(),
         YatraAdapter(),
+        EaseMyTripAdapter(),
     ]
 
 
 ADAPTERS = ("ixigo", "makemytrip", "cleartrip", "indigo", "airindia", "akasa",
-            "googleflights", "yatra")
+            "googleflights", "yatra", "easemytrip")

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  VAYU-SUCHAK Playwright-source collector (Cleartrip + Google Flights only).
+
+  A second, decoupled daily job — deliberately separate from
+  com.vayu-suchak.collector.plist. That job covers the fast httpx sources
+  (Air India, Akasa, Yatra) across the full route basket; these two sources
+  drive a real headless browser and are the ones most likely to run into a
+  site's own bot-management if hammered across 32+ routes, so they get a
+  smaller demo-focused route set and their own schedule + log, on purpose:
+  if this job ever starts degrading, it can't drag the main 6:00 collector
+  down with it, and vice versa.
+
+  Runs `python -m scripts.collect --only cleartrip,googleflights` once a day,
+  20 minutes after the main collector starts (they hit entirely different
+  hosts, so overlap isn't a correctness problem — the offset is just so two
+  Chromium/httpx-heavy jobs aren't both spinning up in the same instant).
+
+  Install:   bash scripts/install_playwright_collector.sh
+  Status:    launchctl list | grep vayu
+  Run now:   launchctl start com.vayu-suchak.playwright-collector
+  Remove:    launchctl unload ~/Library/LaunchAgents/com.vayu-suchak.playwright-collector.plist
+
+  scripts/install_playwright_collector.sh rewrites the absolute paths below.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.vayu-suchak.playwright-collector</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/caffeinate</string>
+        <string>-ims</string>
+        <string>__VENV_PYTHON__</string>
+        <string>-u</string>
+        <string>-m</string>
+        <string>scripts.collect</string>
+        <string>--only</string>
+        <string>cleartrip,googleflights</string>
+        <string>--routes</string>
+        <string>DEL-BOM,BOM-DEL,DEL-BLR,BLR-DEL,BOM-BLR,DEL-CCU,DEL-HYD</string>
+        <string>--mode</string>
+        <string>auto</string>
+        <string>--trigger</string>
+        <string>scheduled</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__BACKEND_DIR__</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONUNBUFFERED</key>
+        <string>1</string>
+    </dict>
+
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>6</integer>
+        <key>Minute</key>
+        <integer>20</integer>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>__BACKEND_DIR__/data/collector-playwright.log</string>
+    <key>StandardErrorPath</key>
+    <string>__BACKEND_DIR__/data/collector-playwright.log</string>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>LowPriorityIO</key>
+    <true/>
+</dict>
+</plist>

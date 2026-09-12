@@ -1,0 +1,285 @@
+{
+  "err": null,
+  "minp": 6090,
+  "maxp": 25274,
+  "j": [
+    {
+      "s": [
+        {
+          "segKeyArr": [
+            "DELBDQSat-03Oct202618:3019:556E5014",
+            "BDQBOMSat-03Oct202621:0022:256E 679"
+          ],
+          "TF": 6090,
+          "AP": 4521,
+          "APT": 1569,
+          "SD": "1-Stop|6090|80|DEL-BDQ-BOM||"
+        },
+        {
+          "segKeyArr": [
+            "DELAMDSat-03Oct202617:0518:356E5073",
+            "AMDBOMSat-03Oct202619:3521:056E5160"
+          ],
+          "TF": 6090,
+          "AP": 4521,
+          "APT": 1569,
+          "SD": "1-Stop|6090|24|DEL-AMD-BOM||"
+        },
+        {
+          "segKeyArr": [
+            "DELGWLSat-03Oct202613:5014:556E6454",
+            "GWLBOMSat-03Oct202616:1518:106E5265"
+          ],
+          "TF": 6090,
+          "AP": 4521,
+          "APT": 1569,
+          "SD": "1-Stop|6090|35|DEL-GWL-BOM||"
+        },
+        {
+          "segKeyArr": [
+            "DELAMDSat-03Oct202605:1006:356E5119",
+            "AMDBOMSat-03Oct202608:0509:356E5146"
+          ],
+          "TF": 6090,
+          "AP": 4521,
+          "APT": 1569,
+          "SD": "1-Stop|6090|53|DEL-AMD-BOM||"
+        },
+        {
+          "segKeyArr": [
+            "DELHSRSat-03Oct202605:4007:256E6171",
+            "HSRBOMSat-03Oct202609:1510:306E 233"
+          ],
+          "TF": 6090,
+          "AP": 4521,
+          "APT": 1569,
+          "SD": "1-Stop|6090|35|DEL-HSR-BOM||"
+        },
+        {
+          "segKeyArr": [
+            "DELAMDSat-03Oct202607:3009:056E2076",
+            "AMDBOMSat-03Oct202610:5512:206E5078"
+          ],
+          "TF": 6090,
+          "AP": 4521,
+          "APT": 1569,
+          "SD": "1-Stop|6090|37|DEL-AMD-BOM||"
+        },
+        {
+          "segKeyArr": [
+            "DELAMDSat-03Oct202621:5023:256E2013",
+            "AMDBOMSun-04Oct202601:1502:556E6205"
+          ],
+          "TF": 6090,
+          "AP": 4521,
+          "APT": 1569,
+          "SD": "1-Stop|6090|8|DEL-AMD-BOM||"
+        },
+        {
+          "segKeyArr": [
+            "DELHSRSat-03Oct202615:3517:156E6983",
+            "HSRBOMSat-03Oct202619:3520:506E2104"
+          ],
+          "TF": 6090,
+          "AP": 4521,
+          "APT": 1569,
+          "SD": "1-Stop|6090|22|DEL-HSR-BOM||"
+        }
+      ]
+    }
+  ],
+  "dctFltDtl": {
+    "0": {
+      "LegKey": "DELHSRSat-03Oct202615:3517:156E6983",
+      "OG": "DEL",
+      "DT": "HSR",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "15:35",
+      "ATM": "17:15",
+      "AC": "6E",
+      "FN": "6983",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "1": {
+      "LegKey": "HSRBOMSat-03Oct202619:3520:506E2104",
+      "OG": "HSR",
+      "DT": "BOM",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "19:35",
+      "ATM": "20:50",
+      "AC": "6E",
+      "FN": "2104",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "2": {
+      "LegKey": "DELAMDSat-03Oct202617:0518:356E5073",
+      "OG": "DEL",
+      "DT": "AMD",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "17:05",
+      "ATM": "18:35",
+      "AC": "6E",
+      "FN": "5073",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "3": {
+      "LegKey": "AMDBOMSat-03Oct202619:3521:056E5160",
+      "OG": "AMD",
+      "DT": "BOM",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "19:35",
+      "ATM": "21:05",
+      "AC": "6E",
+      "FN": "5160",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "4": {
+      "LegKey": "DELBDQSat-03Oct202618:3019:556E5014",
+      "OG": "DEL",
+      "DT": "BDQ",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "18:30",
+      "ATM": "19:55",
+      "AC": "6E",
+      "FN": "5014",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "5": {
+      "LegKey": "BDQBOMSat-03Oct202621:0022:256E 679",
+      "OG": "BDQ",
+      "DT": "BOM",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "21:00",
+      "ATM": "22:25",
+      "AC": "6E",
+      "FN": " 679",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "6": {
+      "LegKey": "DELGWLSat-03Oct202613:5014:556E6454",
+      "OG": "DEL",
+      "DT": "GWL",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "13:50",
+      "ATM": "14:55",
+      "AC": "6E",
+      "FN": "6454",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "7": {
+      "LegKey": "GWLBOMSat-03Oct202616:1518:106E5265",
+      "OG": "GWL",
+      "DT": "BOM",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "16:15",
+      "ATM": "18:10",
+      "AC": "6E",
+      "FN": "5265",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "8": {
+      "LegKey": "DELHSRSat-03Oct202605:4007:256E6171",
+      "OG": "DEL",
+      "DT": "HSR",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "05:40",
+      "ATM": "07:25",
+      "AC": "6E",
+      "FN": "6171",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "9": {
+      "LegKey": "HSRBOMSat-03Oct202609:1510:306E 233",
+      "OG": "HSR",
+      "DT": "BOM",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "09:15",
+      "ATM": "10:30",
+      "AC": "6E",
+      "FN": " 233",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "12": {
+      "LegKey": "DELAMDSat-03Oct202605:1006:356E5119",
+      "OG": "DEL",
+      "DT": "AMD",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "05:10",
+      "ATM": "06:35",
+      "AC": "6E",
+      "FN": "5119",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "14": {
+      "LegKey": "AMDBOMSat-03Oct202608:0509:356E5146",
+      "OG": "AMD",
+      "DT": "BOM",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "08:05",
+      "ATM": "09:35",
+      "AC": "6E",
+      "FN": "5146",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "15": {
+      "LegKey": "DELAMDSat-03Oct202621:5023:256E2013",
+      "OG": "DEL",
+      "DT": "AMD",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "21:50",
+      "ATM": "23:25",
+      "AC": "6E",
+      "FN": "2013",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "16": {
+      "LegKey": "AMDBOMSun-04Oct202601:1502:556E6205",
+      "OG": "AMD",
+      "DT": "BOM",
+      "DDT": "Sun-04Oct2026",
+      "DTM": "01:15",
+      "ATM": "02:55",
+      "AC": "6E",
+      "FN": "6205",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "17": {
+      "LegKey": "DELAMDSat-03Oct202607:3009:056E2076",
+      "OG": "DEL",
+      "DT": "AMD",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "07:30",
+      "ATM": "09:05",
+      "AC": "6E",
+      "FN": "2076",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    },
+    "18": {
+      "LegKey": "AMDBOMSat-03Oct202610:5512:206E5078",
+      "OG": "AMD",
+      "DT": "BOM",
+      "DDT": "Sat-03Oct2026",
+      "DTM": "10:55",
+      "ATM": "12:20",
+      "AC": "6E",
+      "FN": "5078",
+      "CB": "ECONOMY",
+      "FlightName": "IndiGo"
+    }
+  }
+}
