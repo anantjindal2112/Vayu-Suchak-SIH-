@@ -36,6 +36,15 @@
        response) carry their own small, scoped aria-live instead. -->
   <section class="analytics" id="analyticsView" aria-label="Analytics">
     <div class="sr-only" id="anViewStatus" aria-live="polite"></div>
+
+    <!-- Insights strip — auto-derived headlines, not raw numbers -->
+    <div class="an-insights" id="anInsights">
+      <div class="an-insight-card skel" style="--i:0"></div>
+      <div class="an-insight-card skel" style="--i:1"></div>
+      <div class="an-insight-card skel" style="--i:2"></div>
+      <div class="an-insight-card skel" style="--i:3"></div>
+    </div>
+
     <!-- APIx time-series -->
     <div class="panel">
       <div class="eyebrow">

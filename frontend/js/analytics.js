@@ -40,15 +40,57 @@
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  /* ---- categorical colour — same key always gets the same hue, so a
+     "source" or "carrier" bar is visually consistent across every panel
+     that mentions it, instead of every bar being the same flat blue. */
+  const PALETTE = ['var(--blue)', 'var(--green)', 'var(--amber)', 'var(--purple)', 'var(--cyan)', 'var(--pink)', 'var(--red)'];
+  function colourFor(key) {
+    let h = 0;
+    for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+    return PALETTE[h % PALETTE.length];
+  }
+
   function barRows(counts, total) {
     const entries = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
     if (!entries.length) return '<div class="an-empty">no data yet</div>';
     return entries.map(([k, n]) => {
       const pct = total ? Math.round((100 * n) / total) : 0;
       return `<div class="an-bar-row"><span class="lbl" title="${esc(k)}">${esc(k)}</span>` +
-             `<span class="track"><span class="fill" style="width:${pct}%"></span></span>` +
+             `<span class="track"><span class="fill" data-w="${pct}" style="width:0%;--bar-c:${colourFor(k)}"></span></span>` +
              `<span class="n">${n}</span></div>`;
     }).join('');
+  }
+
+  /* bars are inserted at width:0 (see above) so this transition to the real
+     width is what actually plays — set in innerHTML, there'd be nothing to
+     animate FROM. Call right after any barRows() innerHTML assignment. */
+  function growBars(container) {
+    requestAnimationFrame(() => {
+      container.querySelectorAll('[data-w]').forEach((el) => { el.style.width = el.dataset.w + '%'; });
+    });
+  }
+
+  /* ---- lightweight count-up for a numeric tile/card value — the WHOLE
+     string must be [prefix][one number][suffix] (e.g. "₹6,090", "146.82",
+     "2 live") or it's left untouched. A stray "/" mid-string ("3/30") means
+     it isn't really one number — that's a fraction, not a count, and
+     stripping non-digits from it would silently mangle it into "330". */
+  function countUp(el, targetText) {
+    const s = String(targetText);
+    const m = /^([^\d-]*)(-?[\d,]*\.?\d+)([^\d]*)$/.exec(s);
+    if (!m) { el.textContent = s; return; }
+    const [, prefix, numStr, suffix] = m;
+    const n = parseFloat(numStr.replace(/,/g, ''));
+    if (Number.isNaN(n) || !isFinite(n)) { el.textContent = s; return; }
+    const decimals = (numStr.split('.')[1] || '').length;
+    const dur = 600, t0 = performance.now();
+    function tick(t) {
+      const p = Math.min(1, (t - t0) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = prefix + (n * eased).toLocaleString('en-IN', { maximumFractionDigits: decimals, minimumFractionDigits: decimals }) + suffix;
+      if (p < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
   }
 
   function fmtTs(iso) {
@@ -86,7 +128,8 @@
       { label: 'Back-test days', value: `${days}/30`, sub: days < 30 ? 'still collecting' : 'ready', cls: days < 30 ? 'warn' : 'ok' },
       { label: 'Latest run', value: d.latest_date || '—', sub: (latest.sold_out || 0) + ' sold-out that day' },
     ].map((t) => `<div class="an-tile ${t.cls || ''}"><div class="t-label">${esc(t.label)}</div>` +
-                  `<div class="t-value">${esc(t.value)}</div><div class="t-sub">${esc(t.sub)}</div></div>`).join('');
+                  `<div class="t-value" data-final="${esc(t.value)}">0</div><div class="t-sub">${esc(t.sub)}</div></div>`).join('');
+    tiles.querySelectorAll('.t-value[data-final]').forEach((el) => countUp(el, el.dataset.final));
 
     srcEl.innerHTML = barRows(latest.by_source, latestTotal);
     srcChip.textContent = d.latest_date || '—';
@@ -94,6 +137,7 @@
     carChip.textContent = d.latest_date || '—';
     winEl.innerHTML = barRows(latest.by_window, latestTotal);
     winChip.textContent = d.latest_date || '—';
+    [srcEl, carEl, winEl].forEach(growBars);
 
     const runs = d.recent_runs || [];
     runsBody.innerHTML = runs.length ? runs.map((r) => {
@@ -102,6 +146,75 @@
              `<td>${r.routes_count ?? '—'}</td><td>${r.quotes_written ?? '—'}</td>` +
              `<td class="${ok ? 'st-ok' : 'st-fail'}">${esc(r.status || '—')}</td></tr>`;
     }).join('') : '<tr><td colspan="5" class="an-empty">no collector runs recorded yet</td></tr>';
+
+    loadInsights(d);
+  }
+
+  /* ---- Insights strip — auto-derived headlines instead of raw numbers,
+     built entirely from data already on this page (collector/status +
+     apix), no extra scraping/collection triggered by viewing this tab. */
+  async function loadInsights(statusData) {
+    const box = document.getElementById('anInsights');
+    if (!box) return;
+
+    let idx = null, hist = [];
+    try {
+      const [r1, r2] = await Promise.all([
+        fetch(API + '/api/apix/latest?scope=overall', { cache: 'no-store' }),
+        fetch(API + '/api/apix?scope=overall&freq=daily&limit=2', { cache: 'no-store' }),
+      ]);
+      if (r1.ok) idx = await r1.json();
+      if (r2.ok) hist = await r2.json();
+    } catch (e) { /* cards below just skip what they can't compute */ }
+
+    const cards = [];
+
+    if (idx && idx.index_value != null) {
+      const prev = hist.length > 1 ? hist[hist.length - 2].index_value : null;
+      const pct = prev ? (100 * (idx.index_value - prev) / prev) : null;
+      const dir = pct == null ? 'info' : pct > 0.05 ? 'up' : pct < -0.05 ? 'down' : 'info';
+      cards.push({ icon: '📈', cls: dir, label: 'Live airfare index', value: idx.index_value.toFixed(2),
+        sub: pct != null ? `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}% vs yesterday` : 'base 2022 = 100' });
+    }
+
+    const per = (idx && idx.per_route) || [];
+    if (per.length) {
+      const mover = per.slice().sort((a, b) => Math.abs(b.rel - 100) - Math.abs(a.rel - 100))[0];
+      cards.push({ icon: mover.rel >= 100 ? '🔺' : '🔻', cls: mover.rel >= 100 ? 'up' : 'down',
+        label: 'Biggest mover', value: mover.route, sub: `${mover.rel}% of its 2022 base fare` });
+    }
+
+    const bySrc = (statusData.latest || {}).by_source || {};
+    const topSrc = Object.entries(bySrc).sort((a, b) => b[1] - a[1])[0];
+    if (topSrc) {
+      cards.push({ icon: '📡', cls: 'info', label: 'Most active source today',
+        value: topSrc[0], sub: `${topSrc[1]} fares · ${statusData.latest_date || '—'}` });
+    }
+
+    const lastRun = (statusData.recent_runs || [])[0];
+    const summary = lastRun && lastRun.sources_summary;
+    if (summary && typeof summary === 'object') {
+      const entries = Object.entries(summary);
+      const live = entries.filter(([, v]) => v && v.status === 'ok').length;
+      const blocked = entries.filter(([, v]) => v && v.status === 'blocked').length;
+      cards.push({ icon: '🛰️', cls: live > blocked ? 'down' : 'warn', label: 'Last-run source coverage',
+        value: `${live} live`, sub: `${blocked} blocked by robots.txt / bot-wall` });
+    }
+
+    if (!cards.length) {
+      box.innerHTML = '<div class="an-empty" style="grid-column:1/-1;">not enough data yet for insights</div>';
+      return;
+    }
+    box.innerHTML = cards.map((c, i) => `
+      <div class="an-insight-card ${c.cls}" style="--i:${i}">
+        <div class="ic-icon">${c.icon}</div>
+        <div>
+          <div class="ic-label">${esc(c.label)}</div>
+          <div class="ic-value" data-final="${esc(c.value)}">${/^-?[\d.]+$/.test(String(c.value)) ? 0 : esc(c.value)}</div>
+          <div class="ic-sub">${esc(c.sub)}</div>
+        </div>
+      </div>`).join('');
+    box.querySelectorAll('.ic-value[data-final]').forEach((el) => countUp(el, el.dataset.final));
   }
 
   /* ---- Fare decomposition — base/tax/UDF/convenience/other per carrier --- */
@@ -221,6 +334,17 @@
     ).join('');
 
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${gridLines}<path class="el-line" d="${linePath}"/>${dots}</svg>`;
+    const line = box.querySelector('.el-line');
+    if (line) {
+      const len = line.getTotalLength();
+      line.style.strokeDasharray = len;
+      line.style.strokeDashoffset = len;
+      requestAnimationFrame(() => { line.style.transition = 'stroke-dashoffset .8s ' + 'cubic-bezier(0.2,0,0,1)'; line.style.strokeDashoffset = 0; });
+    }
+    box.querySelectorAll('.el-dot').forEach((c, i) => {
+      c.style.opacity = '0'; c.style.transformOrigin = 'center';
+      c.style.animation = `anDotPop .35s cubic-bezier(0.2,0,0,1) ${.5 + i * .06}s forwards`;
+    });
   }
 
   /* ---- Carrier comparison — current basket-wide index per carrier ------- */
@@ -258,10 +382,11 @@
       const observed = (r.routes_matched || 0) - (r.imputed_count || 0);
       return `<div class="an-cc-row">
         <div class="cc-head"><span class="cc-carrier">${esc(r.carrier)}</span><span class="cc-idx ${band}">${r.index_value.toFixed(2)}</span></div>
-        <div class="an-cc-track"><div class="cc-base" style="left:${basePct}%"></div><div class="cc-fill ${band}" style="width:${(100 * r.index_value / maxIdx).toFixed(2)}%"></div></div>
+        <div class="an-cc-track"><div class="cc-base" style="left:${basePct}%"></div><div class="cc-fill ${band}" data-w="${(100 * r.index_value / maxIdx).toFixed(2)}" style="width:0%"></div></div>
         <div class="cc-sub">${r.n_quotes} quotes · ${observed}/${r.routes_matched} routes observed${r.imputed_count ? ` (${r.imputed_count} imputed)` : ''}</div>
       </div>`;
     }).join('');
+    growBars(rowsEl);
   }
 
   /* ---- APIx time series + CPI overlay — the centerpiece ------------------
@@ -374,10 +499,37 @@
       ? `<text class="ts-note" x="${(xPos(vayuPts[0].date) + 10).toFixed(1)}" y="${(yPos(vayuPts[0].value) - 10).toFixed(1)}">first observation</text>`
       : '';
 
-    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${gridLines}${xLabels}` +
+    const baseline = H - padB;
+    const areaPath = vayuPts.length > 1
+      ? `${vayuPath} L ${xPos(vayuPts[vayuPts.length - 1].date).toFixed(1)} ${baseline} ` +
+        `L ${xPos(vayuPts[0].date).toFixed(1)} ${baseline} Z`
+      : '';
+
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">` +
+      `<defs><linearGradient id="tsAreaGrad" x1="0" y1="0" x2="0" y2="1">` +
+      `<stop offset="0%" stop-color="var(--green)" stop-opacity=".28"/>` +
+      `<stop offset="100%" stop-color="var(--green)" stop-opacity="0"/></linearGradient></defs>` +
+      `${gridLines}${xLabels}` +
+      (areaPath ? `<path class="ts-area" d="${areaPath}"/>` : '') +
       (cpiPath ? `<path class="ts-cpi" d="${cpiPath}"/>` : '') +
       (vayuPath ? `<path class="ts-vayu" d="${vayuPath}"/>` : '') +
       `${vayuDots}${soloNote}</svg>`;
+
+    // only the solid VAYU line draws in — .ts-cpi keeps its own dashed
+    // stroke-dasharray (5 4) from CSS; overwriting it here would turn the
+    // dashed CPI reference line solid for the length of the animation
+    const vayuLine = box.querySelector('.ts-vayu');
+    if (vayuLine) {
+      const len = vayuLine.getTotalLength();
+      vayuLine.style.strokeDasharray = len; vayuLine.style.strokeDashoffset = len;
+      requestAnimationFrame(() => { vayuLine.style.transition = 'stroke-dashoffset .9s cubic-bezier(0.2,0,0,1)'; vayuLine.style.strokeDashoffset = 0; });
+    }
+    const area = box.querySelector('.ts-area');
+    if (area) { area.style.opacity = '0'; requestAnimationFrame(() => { area.style.transition = 'opacity .9s ease .3s'; area.style.opacity = '1'; }); }
+    box.querySelectorAll('.ts-dot').forEach((c, i) => {
+      c.style.opacity = '0'; c.style.transformOrigin = 'center';
+      c.style.animation = `anDotPop .3s cubic-bezier(0.2,0,0,1) ${.6 + i * (2 / Math.max(1, vayuPts.length))}s forwards`;
+    });
   }
 
   document.querySelectorAll('#anTsFreq button').forEach((btn) => {
@@ -449,7 +601,7 @@
     const lo = Math.min(...vals), hi = Math.max(...vals);
     const spanV = (hi - lo) || 1;
 
-    grid.innerHTML = cells.map((c) => {
+    grid.innerHTML = cells.map((c, i) => {
       const t = (c.idx - lo) / spanV;
       const color = heatColor(t);
       // non-colour echo of the same tier the colour encodes — matches the
@@ -460,7 +612,7 @@
       const dTxt = c.delta == null ? 'no Δ yet' : `${c.delta > 0 ? '▲' : c.delta < 0 ? '▼' : '·'} ${Math.abs(c.delta).toFixed(2)}`;
       const bandTxt = c.band ? `~₹${Math.round(c.band.lower)}–${Math.round(c.band.upper)}` : '';
       const titleSuffix = c.imputed ? `, nowcast-imputed (no clean quote this period)${c.band ? ', 80% band ' + bandTxt : ''}` : '';
-      return `<div class="an-hm-cell" style="border-left-color:${color};background:${color.replace('rgb', 'rgba').replace(')', ',0.12)')}" ` +
+      return `<div class="an-hm-cell" style="--i:${i};border-left-color:${color};background:${color.replace('rgb', 'rgba').replace(')', ',0.12)')}" ` +
         `title="${esc(c.route)}: ${c.idx.toFixed(1)}, ${tier}${titleSuffix}">` +
         `<div class="hm-route">${esc(c.route)}${c.imputed ? ' <span class="hm-imp-badge" aria-label="nowcast-imputed, not a real observed quote">~imputed</span>' : ''}</div>` +
         `<div class="hm-idx">${c.idx.toFixed(1)}</div>` +

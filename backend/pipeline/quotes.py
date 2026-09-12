@@ -362,7 +362,17 @@ def collector_status() -> dict[str, Any]:
     sold = _read("SELECT COUNT(*) n FROM fare_quotes WHERE collected_date = :d AND is_sold_out = 1", {"d": d})
     runs = _read(
         "SELECT run_id, started_at, finished_at, trigger, routes_count, "
-        "quotes_written, status FROM collection_runs ORDER BY started_at DESC LIMIT 10")
+        "quotes_written, status, sources_summary FROM collection_runs "
+        "ORDER BY started_at DESC LIMIT 10")
+    for r in runs:
+        # written as a JSON string (record_collection_run); parse it back so
+        # the dashboard gets a real object, not text it'd have to parse itself
+        raw = r.get("sources_summary")
+        if isinstance(raw, str):
+            try:
+                r["sources_summary"] = json.loads(raw)
+            except ValueError:
+                r["sources_summary"] = {}
     days = _read("SELECT DISTINCT collected_date x FROM fare_quotes ORDER BY x")
     return {
         "total_quotes": stats["total"], "routes": stats["routes"], "carriers": stats["carriers"],
