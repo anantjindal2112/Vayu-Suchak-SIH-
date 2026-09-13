@@ -19,6 +19,7 @@ from __future__ import annotations
 import abc
 import asyncio
 import random
+import ssl
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -69,6 +70,14 @@ BASE_HEADERS: dict[str, str] = {
     "sec-fetch-site": "same-site",
 }
 
+# Some government/legacy edges (IRCTC's air.irctc.co.in, confirmed 2026-09-13)
+# never implemented RFC 5746 secure renegotiation; OpenSSL 3.x's default
+# context refuses the handshake ("unsafe legacy renegotiation disabled").
+# Opt-in per adapter (LEGACY_TLS) rather than global, since every other edge
+# already works fine and this only exists for the ones that need it.
+_LEGACY_TLS_CTX = ssl.create_default_context()
+_LEGACY_TLS_CTX.options |= ssl.OP_LEGACY_SERVER_CONNECT
+
 
 class ApiSourceAdapter(abc.ABC):
     name: str = "apibase"
@@ -85,6 +94,10 @@ class ApiSourceAdapter(abc.ABC):
     # proxy there would mean defeating an explicit "no", not adding
     # resilience to an already-granted "yes".
     PROXY_ELIGIBLE: bool = False
+
+    # See _LEGACY_TLS_CTX above — set True only for edges that fail a normal
+    # handshake with "unsafe legacy renegotiation disabled".
+    LEGACY_TLS: bool = False
 
     def _pick_proxy(self) -> str | None:
         if not self.PROXY_ELIGIBLE:
@@ -136,6 +149,7 @@ class ApiSourceAdapter(abc.ABC):
                 headers=BASE_HEADERS,
                 follow_redirects=True,
                 proxy=proxy,
+                verify=_LEGACY_TLS_CTX if self.LEGACY_TLS else True,
             ) as client:
                 await ratelimit.acquire(f"https://{self.base_domain}/")
                 await self.prepare(client, corridor)

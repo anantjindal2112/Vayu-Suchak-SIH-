@@ -78,6 +78,30 @@ def city_to_iata(city: str) -> str | None:
     return CITY_TO_IATA.get(_PAREN.sub("", c).strip())
 
 
+# reverse of CITY_TO_IATA, one canonical display name per code — some search
+# APIs (irctcair) want a human city name in the request body alongside the
+# IATA code, not just the code itself.
+IATA_TO_CITY: dict[str, str] = {
+    "DEL": "New Delhi", "BOM": "Mumbai", "BLR": "Bengaluru", "CCU": "Kolkata",
+    "MAA": "Chennai", "HYD": "Hyderabad", "GAU": "Guwahati", "AMD": "Ahmedabad",
+    "PNQ": "Pune", "GOI": "Goa", "COK": "Kochi", "JAI": "Jaipur", "LKO": "Lucknow",
+    "PAT": "Patna", "TRV": "Thiruvananthapuram", "SXR": "Srinagar", "NAG": "Nagpur",
+    "IDR": "Indore", "BBI": "Bhubaneswar", "RPR": "Raipur", "IXR": "Ranchi",
+    "VNS": "Varanasi", "ATQ": "Amritsar", "IXC": "Chandigarh", "CJB": "Coimbatore",
+    "VTZ": "Visakhapatnam", "VGA": "Vijayawada", "IXE": "Mangalore", "IXM": "Madurai",
+    "TRZ": "Tiruchirapalli", "IXZ": "Port Blair", "IXL": "Leh", "DED": "Dehradun",
+    "IMF": "Imphal", "IXA": "Agartala", "DIB": "Dibrugarh", "IXB": "Bagdogra",
+    "IXS": "Silchar", "IXJ": "Jammu",
+}
+
+
+def city_name(iata: str) -> str:
+    """IATA -> a display city name, falling back to the code itself for
+    anything not in the table (rare — only matters for a request body
+    label, never for routing/filtering logic)."""
+    return IATA_TO_CITY.get(str(iata).strip().upper(), str(iata).strip().upper())
+
+
 def route_key(a: str, b: str) -> str | None:
     """Two city names -> 'DEL-BOM' (directed). None if either is unknown or equal."""
     ia, ib = city_to_iata(a), city_to_iata(b)

@@ -48,7 +48,7 @@ _SOURCE_TYPE = {
     "airindia": "airline", "akasa": "airline", "indigo": "airline",
     "spicejet": "airline", "airindiaexpress": "airline",
     "cleartrip": "ota", "yatra": "ota", "makemytrip": "ota", "ixigo": "ota",
-    "easemytrip": "ota",
+    "easemytrip": "ota", "irctcair": "ota",
     "googleflights": "aggregator",
     "travelpayouts": "api", "amadeus": "api", "cache": "cache",
 }

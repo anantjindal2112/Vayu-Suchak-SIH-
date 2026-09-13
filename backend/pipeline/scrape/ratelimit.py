@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import ssl
 import time
 import urllib.robotparser
 from datetime import datetime, timezone
@@ -28,6 +29,17 @@ from config import settings
 
 _locks: dict[str, asyncio.Lock] = {}
 _last_hit: dict[str, float] = {}
+
+# Some government/legacy edges (IRCTC's air.irctc.co.in, confirmed 2026-09-13)
+# never implemented RFC 5746 secure renegotiation; OpenSSL 3.x's default
+# context refuses the handshake outright ("unsafe legacy renegotiation
+# disabled"), which would make a genuinely-served robots.txt look
+# unreachable and trip the fail-closed path on a site that actually allows
+# us. This only relaxes the renegotiation requirement — it doesn't skip
+# certificate validation or lower the minimum TLS version — so it's safe to
+# use for every robots.txt fetch, not just IRCTC's.
+_ROBOTS_TLS_CTX = ssl.create_default_context()
+_ROBOTS_TLS_CTX.options |= ssl.OP_LEGACY_SERVER_CONNECT
 _robots_cache: dict[str, "RobotsRules"] = {}
 
 # a robots.txt fetched successfully is reused from disk for this long, so a
@@ -172,7 +184,7 @@ async def _load_rules(url: str) -> RobotsRules:
             # clients, which would make a served robots.txt look "unreachable"
             # and trip the fail-closed path for a site that actually allows us.
             async with httpx.AsyncClient(
-                timeout=12, follow_redirects=True, http2=True,
+                timeout=12, follow_redirects=True, http2=True, verify=_ROBOTS_TLS_CTX,
                 headers={
                     "User-Agent": pick_user_agent(attempt),
                     "Accept": "text/plain,*/*",

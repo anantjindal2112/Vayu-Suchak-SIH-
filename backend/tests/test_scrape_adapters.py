@@ -13,6 +13,7 @@ from pipeline.scrape.cleartrip import CleartripAdapter
 from pipeline.scrape.easemytrip import parse_air_avail
 from pipeline.scrape.googleflights import _parse_label
 from pipeline.scrape.indigo import parse_search_response
+from pipeline.scrape.irctcair import parse_search_response as parse_irctcair_search
 from pipeline.scrape.ixigo import IxigoAdapter
 from pipeline.scrape.yatra import parse_get_fare
 
@@ -294,3 +295,45 @@ def test_easemytrip_keeps_base_tax_split_and_flight_no():
 def test_easemytrip_rejects_error_and_wrong_route():
     assert parse_air_avail({"err": "boom"}, "DEL-BOM") == []
     assert parse_air_avail(_easemytrip_payload(), "MAA-CCU") == []
+
+
+def _irctcair_payload():
+    return json.loads((FIXTURES / "irctcair_air_search.json").read_text())
+
+
+def test_irctcair_parse_search_response():
+    rows = parse_irctcair_search(_irctcair_payload(), "DEL-BOM")
+    assert len(rows) == 6   # every itinerary in the fixture is a real DEL<->BOM routing
+    assert all(r["route"] == "DEL-BOM" and r["source"] == "irctcair" for r in rows)
+    assert {r["carrier"] for r in rows} == {"6E", "QP", "AI", "SG"}   # multi-carrier meta-source, like Yatra
+
+
+def test_irctcair_groups_alt_airport_to_the_metro():
+    rows = parse_irctcair_search(_irctcair_payload(), "DEL-BOM")
+    qp = next(r for r in rows if r["carrier"] == "QP")   # fixture's QP leg is DXN->NMI
+    assert qp["price"] == 6270
+
+
+def test_irctcair_keeps_base_tax_split_and_flight_no():
+    rows = parse_irctcair_search(_irctcair_payload(), "DEL-BOM")
+    nonstop_6e = next(r for r in rows if r["carrier"] == "6E" and r["stops"] == 0)
+    assert nonstop_6e["base_fare"] == 5065
+    assert nonstop_6e["taxes"] == 1465
+    assert nonstop_6e["base_fare"] + nonstop_6e["taxes"] == nonstop_6e["price"]
+    assert nonstop_6e["flight_no"] == "6E-353"
+    assert nonstop_6e["departure_ts"] == "2026-10-03T03:00:00+05:30"
+
+
+def test_irctcair_falls_back_to_first_fare_entry_when_no_basetype_flagged():
+    # Akasa/QP never flags baseType=true on any entry (live-verified 2026-09-13) —
+    # the parser must still recover a correct base/tax split, not just None/None.
+    rows = parse_irctcair_search(_irctcair_payload(), "DEL-BOM")
+    qp = next(r for r in rows if r["carrier"] == "QP")
+    assert qp["base_fare"] == 4768
+    assert qp["taxes"] == 1502
+    assert qp["base_fare"] + qp["taxes"] == qp["price"]
+
+
+def test_irctcair_rejects_error_and_wrong_route():
+    assert parse_irctcair_search({"status": "FAILURE"}, "DEL-BOM") == []
+    assert parse_irctcair_search(_irctcair_payload(), "MAA-CCU") == []
